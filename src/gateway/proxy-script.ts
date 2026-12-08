@@ -1,0 +1,103 @@
+import { platformOrder, standardQualitys, platformLabels } from '../config/index.js'
+import JavaScriptObfuscator from 'javascript-obfuscator'
+
+interface ProxyScriptOptions {
+  resolveUrl?: string
+}
+
+function buildHeader(origin: string): string {
+  return `/**
+ * @name LX 音源聚合网关
+ * @description 固定源地址，服务端自动维护与切换上游音源
+ * @version 1.0.0
+ * @author lxgateway
+ * @homepage ${origin}
+ */
+`
+}
+
+function buildBody(baseUrl: string, options: ProxyScriptOptions = {}): string {
+  const origin = baseUrl.replace(/\/$/, '')
+  const resolveUrl = options.resolveUrl ?? `${origin}/api/resolve`
+  const sources = Object.fromEntries(platformOrder.filter(platform => platform !== 'local').map(platform => [platform, {
+    name: `聚合网关 · ${platformLabels[platform] ?? platform.toUpperCase()}`,
+    type: 'music',
+    actions: ['musicUrl'],
+    qualitys: standardQualitys,
+  }]))
+  return `
+const { EVENT_NAMES, request, on, send } = globalThis.lx
+const GATEWAY_URL = ${JSON.stringify(resolveUrl)}
+const SOURCES = ${JSON.stringify(sources, null, 2)}
+
+const httpRequest = (url, options) => new Promise((resolve, reject) => {
+  request(url, { ...options, timeout: options.timeout ?? 20000 }, (err, resp) => {
+    if (err) return reject(err)
+    if (!resp || (resp.statusCode && (resp.statusCode < 200 || resp.statusCode >= 300))) {
+      return reject(new Error('网关请求失败：' + (resp?.statusCode ?? 'unknown')))
+    }
+    resolve(resp)
+  })
+})
+
+on(EVENT_NAMES.request, ({ source, action, info }) => {
+  if (action !== 'musicUrl') return Promise.reject(new Error('不支持的操作：' + action))
+  if (!SOURCES[source]) return Promise.reject(new Error('不支持的平台：' + source))
+  return httpRequest(GATEWAY_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, action, info }),
+  }).then(resp => {
+    let body = resp.body ?? resp
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body) } catch { throw new Error('网关返回格式错误') }
+    }
+    if (!body || body.code !== 0 || typeof body.url !== 'string' || !/^https?:/.test(body.url)) {
+      throw new Error(body?.message || '未找到可用播放地址')
+    }
+    return body.url
+  })
+})
+
+send(EVENT_NAMES.inited, { sources: SOURCES, openDevTools: false })
+`
+}
+
+export function buildProxyScript(baseUrl: string, options: ProxyScriptOptions = {}): string {
+  const origin = baseUrl.replace(/\/$/, '')
+  return `${buildHeader(origin)}${buildBody(origin, options)}`
+}
+
+const obfuscatedCache = new Map<string, string>()
+
+export function buildObfuscatedProxyScript(baseUrl: string, options: ProxyScriptOptions = {}): string {
+  const origin = baseUrl.replace(/\/$/, '')
+  const resolveUrl = options.resolveUrl ?? `${origin}/api/resolve`
+  const cacheKey = `${origin}|${resolveUrl}`
+  const cached = obfuscatedCache.get(cacheKey)
+  if (cached) return cached
+
+  const code = `(function () {${buildBody(origin, { ...options, resolveUrl })}\n})()`
+  const obfuscated = JavaScriptObfuscator.obfuscate(code, {
+    compact: true,
+    target: 'browser',
+    identifierNamesGenerator: 'hexadecimal',
+    renameGlobals: false,
+    stringArray: true,
+    stringArrayThreshold: 0.8,
+    stringArrayEncoding: ['base64'],
+    stringArrayRotate: true,
+    stringArrayShuffle: true,
+    splitStrings: true,
+    splitStringsChunkLength: 8,
+    controlFlowFlattening: false,
+    deadCodeInjection: false,
+    selfDefending: false,
+    simplify: true,
+  }).getObfuscatedCode()
+  const result = `${buildHeader(origin)}${obfuscated}`
+  const oldest = obfuscatedCache.keys().next().value
+  if (obfuscatedCache.size >= 8 && oldest !== undefined) obfuscatedCache.delete(oldest)
+  obfuscatedCache.set(cacheKey, result)
+  return result
+}

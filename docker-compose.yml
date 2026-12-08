@@ -1,0 +1,17 @@
+services:
+  lxgateway:
+    build: .
+    image: lxgateway:local
+    container_name: lxgateway
+    restart: unless-stopped
+    ports:
+      - "9530:3000"
+    environment:
+      TZ: Asia/Shanghai
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /app/data
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-please}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,99 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import { inspectScript, callScript } from '../src/lx/runtime.js'
+import { buildProxyScript, buildObfuscatedProxyScript } from '../src/gateway/proxy-script.js'
+import { decodeZipName } from '../src/lx/updater.js'
+import { normalizeGithubApiUrl } from '../src/config/index.js'
+import iconv from 'iconv-lite'
+
+const root = path.dirname(fileURLToPath(import.meta.url))
+const fixture = (name: string): Promise<string> => fs.readFile(path.join(root, 'fixtures', name), 'utf8')
+
+test('inspectScript extracts inited metadata', async () => {
+  const info = await inspectScript(await fixture('success.js'), { name: 'Fixture' })
+  const kw = info.platforms.kw
+  assert.ok(kw)
+  assert.equal(kw.name, 'Fixture Success')
+  assert.deepEqual([...kw.qualitys], ['128k', '320k', 'flac', 'flac24bit'])
+})
+
+test('inspectScript waits for an asynchronous inited event', async () => {
+  const info = await inspectScript(await fixture('async-init.js'), { name: 'Async' })
+  assert.equal(info.platforms.kw?.name, 'Async Fixture')
+})
+
+test('GitHub API URL accepts the legacy owner/repo form and normalizes it', () => {
+  assert.equal(
+    normalizeGithubApiUrl('https://api.github.com/guoyue2010/lxmusic-'),
+    'https://api.github.com/repos/guoyue2010/lxmusic-',
+  )
+  assert.equal(
+    normalizeGithubApiUrl('guoyue2010/lxmusic-'),
+    'https://api.github.com/repos/guoyue2010/lxmusic-',
+  )
+})
+
+test('callScript resolves music url and rejects failure', async () => {
+  const success = await callScript({
+    code: await fixture('success.js'),
+    meta: { name: 'Fixture Success' },
+    source: 'kw',
+    action: 'musicUrl',
+    info: { type: '128k', musicInfo: { songmid: 'abc' } },
+  })
+  assert.equal(success.result, 'https://example.com/abc.mp3')
+  await assert.rejects(callScript({
+    code: await fixture('failing.js'),
+    meta: { name: 'Fixture Failing' },
+    source: 'kw',
+    action: 'musicUrl',
+    info: { type: '128k', musicInfo: { songmid: 'abc' } },
+  }))
+})
+
+test('proxy script declares fixed platforms and forwards resolve request', async () => {
+  const script = buildProxyScript('http://localhost:3000', { resolveUrl: 'http://localhost:3000/random-token/api/resolve' })
+  assert.match(script, /@name LX 音源聚合网关/)
+  assert.match(script, /const \{ EVENT_NAMES, request, on, send \} = globalThis\.lx/)
+  assert.match(script, /http:\/\/localhost:3000\/random-token\/api\/resolve/)
+  type ResolveRequest = { source: string; action: string; info: unknown }
+  type InitedPayload = { sources: Record<string, { name: string }> }
+  let requestHandler: ((request: ResolveRequest) => Promise<string>) | null = null
+  let inited: InitedPayload | null = null
+  const captured: Array<{ url: string; options: unknown }> = []
+  const lx = {
+    EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+    on(name: string, handler: (request: ResolveRequest) => Promise<string>) { if (name === 'request') requestHandler = handler },
+    send(name: string, data: InitedPayload) { if (name === 'inited') inited = data },
+    request(url: string, options: unknown, callback: (error: Error | null, response: { statusCode: number; body: string }) => void) {
+      captured.push({ url, options })
+      callback(null, { statusCode: 200, body: JSON.stringify({ code: 0, url: 'https://example.com/ok.mp3' }) })
+    },
+  }
+  const sandbox = { globalThis: { lx }, lx }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(script, sandbox)
+  assert.ok(inited)
+  const initialized = inited as InitedPayload
+  assert.ok(initialized.sources.kw)
+  assert.equal(initialized.sources.local, undefined)
+  assert.ok(requestHandler)
+  const handler = requestHandler as (request: ResolveRequest) => Promise<string>
+  const result = await handler({ source: 'kw', action: 'musicUrl', info: { type: '128k', musicInfo: { songmid: 'x' } } })
+  assert.equal(result, 'https://example.com/ok.mp3')
+  assert.equal(captured[0].url, 'http://localhost:3000/random-token/api/resolve')
+  const obfuscated = buildObfuscatedProxyScript('http://localhost:3000', { resolveUrl: 'http://localhost:3000/random-token/api/resolve' })
+  assert.doesNotMatch(obfuscated, /\/api\/resolve/)
+  assert.match(obfuscated, /EVENT_NAMES|globalThis/)
+})
+
+test('zip entry names are decoded from raw UTF-8 or GBK bytes', async () => {
+  const utf8 = Buffer.from('V261208/一般/stellarwave.js', 'utf8')
+  assert.equal(decodeZipName(utf8, false), 'V261208/一般/stellarwave.js')
+  const gbk = iconv.encode('V261208/优质/音源.js', 'gbk')
+  assert.equal(decodeZipName(gbk, false), 'V261208/优质/音源.js')
+})

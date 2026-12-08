@@ -1,0 +1,121 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { root, startServer, waitFor, readDatabase } from './helpers.js'
+
+const password = '{{SECRET_lxgateway-test-password}}'
+
+async function writeFixtureSources(dataDir: string) {
+  const scripts = path.join(dataDir, 'scripts', 'test')
+  await fs.mkdir(scripts, { recursive: true })
+  await fs.writeFile(
+    path.join(scripts, 'f.js'),
+    await fs.readFile(path.join(root, 'test/fixtures/failing.js')),
+  )
+  await fs.writeFile(
+    path.join(scripts, 's.js'),
+    await fs.readFile(path.join(root, 'test/fixtures/success.js')),
+  )
+  await fs.writeFile(
+    path.join(dataDir, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      admin: null,
+      runtime: { syncOnStart: false, cacheTtlSeconds: 0, verifyPlayback: false, mediaProxy: false },
+      release: { tag: 'test' },
+      sources: [
+        {
+          key: 'f.js',
+          fileName: 'f.js',
+          category: '一般',
+          name: 'Failing',
+          enabled: true,
+          platforms: { kw: { name: 'Failing', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+        {
+          key: 's.js',
+          fileName: 's.js',
+          category: '优质',
+          name: 'Success',
+          enabled: true,
+          platforms: { kw: { name: 'Success', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+      ],
+      health: {},
+      sessions: {},
+    }),
+  )
+}
+
+test('resolver auto-orders candidates, fails over, and keeps token route random', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-resolve-'))
+  await writeFixtureSources(dataDir)
+  const port = 39120 + Math.floor(Math.random() * 400)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: {
+      ADMIN_PASSWORD: password,
+    },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(token)
+    assert.equal(await fs.stat(path.join(dataDir, 'state.json')).then(() => true).catch(() => false), false)
+
+    const resolveUrl = `${baseUrl}/${token}/api/resolve`
+    const response = await fetch(resolveUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'kw',
+        action: 'musicUrl',
+        info: { type: '128k', musicInfo: { songmid: 'xyz' } },
+      }),
+    })
+    const body = await response.json()
+    assert.equal(body.code, 0)
+    assert.equal(body.url, 'https://example.com/xyz.mp3')
+    assert.ok(body.attempts.some((item: { result?: string }) => item.result === 'success'))
+
+    assert.equal((await fetch(`${baseUrl}/api/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })).status, 404)
+    assert.equal((await fetch(`${baseUrl}/source.js`)).status, 404)
+
+    const repeated = await fetch(resolveUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'kw',
+        action: 'musicUrl',
+        info: { type: '128k', musicInfo: { songmid: 'xyz' } },
+      }),
+    })
+    const repeatedBody = await repeated.json()
+    assert.equal(repeatedBody.code, 0)
+    assert.equal(repeatedBody.sourceKey, '优质/s.js/Success')
+    assert.equal(repeatedBody.attempts[0].result, 'success')
+
+    const sourceResponse = await fetch(`${baseUrl}/${token}`)
+    assert.equal(sourceResponse.status, 200)
+    const sourceScript = await sourceResponse.text()
+    assert.match(sourceScript, /globalThis/)
+    assert.doesNotMatch(sourceScript, /\/api\/resolve/)
+    assert.equal(sourceScript.includes(String(token)), false)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})

@@ -1,0 +1,281 @@
+<script setup lang="ts">
+const gateway = useGateway()
+const saving = ref(false)
+const proxyPresets = ref<string[]>([])
+const form = reactive({
+  syncIntervalHours: 6,
+  syncOnStart: true,
+  cacheTtlSeconds: 120,
+  verifyPlayback: true,
+  verifyTimeoutMs: 5000,
+  mediaProxy: true,
+  cooldownSeconds: 300,
+  failureThreshold: 3,
+  resolveBudgetMs: 22000,
+  requestTimeoutMs: 15000,
+  maxParallelCandidates: 2,
+  hedgeDelayMs: 350,
+  healthScoreHalfLifeHours: 72,
+  maxRecordAgeDays: 30,
+  githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
+  downloadProxyTemplate: '',
+})
+
+const load = async () => {
+  const result = await apiFetch('/api/admin/runtime')
+  if (result.code === 0) {
+    Object.assign(form, result.config)
+    proxyPresets.value = Array.isArray(result.downloadProxyPresets) ? result.downloadProxyPresets : []
+  }
+}
+
+onMounted(load)
+
+const save = async () => {
+  saving.value = true
+  try {
+    const result = await apiFetch('/api/admin/runtime', {
+      method: 'PUT',
+      body: { ...form },
+    })
+    if (result.code === 0) {
+      ElMessage.success('配置已保存')
+      await gateway.refreshBase()
+    } else {
+      ElMessage.error(result.message ?? '保存失败')
+    }
+  } finally {
+    saving.value = false
+  }
+}
+
+const proxyLines = computed(() =>
+  String(form.downloadProxyTemplate ?? '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean),
+)
+
+const fillProxyPresets = () => {
+  if (!proxyPresets.value.length) return
+  form.downloadProxyTemplate = proxyPresets.value.join('\n')
+  ElMessage.success(`已填入 ${proxyPresets.value.length} 个常用代理`)
+}
+
+const CONFIG_HELP = {
+  syncIntervalHours: '每隔多少小时检查一次上游最新 release；只有版本变化才会重新下载和解压。',
+  syncOnStart: '服务启动后立即检查一次上游版本；关闭则等到下一个定时周期。',
+  cacheTtlSeconds: '同一平台、歌曲和音质的成功结果在此时长内优先复用，减少重复请求；0 表示关闭缓存。',
+  maxRecordAgeDays: '处理记录和更新记录超过该天数后自动清理，避免 SQLite 持续膨胀。',
+  verifyPlayback: '返回地址前用真实 Range 请求探测，过滤网页、空响应、403/404 等“假成功”；建议保持开启。',
+  verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
+  cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
+  mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
+  autoRank: '不使用人工排序；服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
+  maxParallelCandidates: '首个候选失败后最多同时启动多少个候选救场；数值越大恢复越快，但上游压力也越大，1 表示串行。',
+  hedgeDelayMs: '并发救场时相邻候选的启动间隔，避免同时打满上游；0 表示同时发起。',
+  healthScoreHalfLifeHours: '健康评分的半衰期；越小越偏向最近表现，越大越重视长期稳定。',
+  cooldownSeconds: '音源连续失败达到阈值后暂停参与排序的时长；冷却结束后自动恢复试用。',
+  failureThreshold: '连续失败多少次后进入冷却；期间任意一次成功会清零连续失败计数。',
+  requestTimeoutMs: '单个音源脚本执行一次请求的最长等待时间，超时后切换到下一个候选。',
+  resolveBudgetMs: '一次客户端解析的总时长上限；超过后不再启动新候选，尽快返回已有结果或失败。',
+  githubApiUrl: '网关从这里查询 guoyue2010/lxmusic- 的最新 release，决定下载哪个版本；已固定以避免误配置。',
+  downloadProxyTemplate: '一行一个 GitHub 下载代理，支持 {url} 占位符；下载按“直连 → 第 1 行 → 第 2 行 …”轮询，单个代理 15 秒无响应即跳过。',
+}
+
+</script>
+
+<template>
+  <div class="page-stack">
+    <el-card class="gateway-card" shadow="never">
+      <template #header>
+        <div class="card-heading">
+          <div>
+            <h2>运行配置</h2>
+            <p>以下值保存在 SQLite，服务启动和运行时优先读取数据库</p>
+          </div>
+          <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        </div>
+      </template>
+
+      <el-form label-position="top">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="系统完全自动排序：优先最近成功、成功率高、响应快的音源；请求音质不可用时自动选择最接近且可播放的音质。"
+          class="config-alert"
+        />
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="定时同步间隔（小时）">
+              <el-input-number v-model="form.syncIntervalHours" :min="1" :max="168" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.syncIntervalHours }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="启动同步">
+              <el-switch v-model="form.syncOnStart" />
+              <div class="form-hint">{{ CONFIG_HELP.syncOnStart }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="解析缓存 TTL（秒）">
+              <el-input-number v-model="form.cacheTtlSeconds" :min="0" :max="3600" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.cacheTtlSeconds }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="处理记录保留天数">
+              <el-input-number v-model="form.maxRecordAgeDays" :min="1" :max="3650" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.maxRecordAgeDays }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="校验播放地址">
+              <el-switch v-model="form.verifyPlayback" />
+              <div class="form-hint">{{ CONFIG_HELP.verifyPlayback }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="播放校验超时（毫秒）">
+              <el-input-number v-model="form.verifyTimeoutMs" :min="500" :max="20000" :step="500" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.verifyTimeoutMs }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="缓存命中校验">
+              <el-tag type="info" effect="plain">自动执行</el-tag>
+              <div class="form-hint">{{ CONFIG_HELP.cacheRevalidate }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="媒体代理">
+              <el-switch v-model="form.mediaProxy" />
+              <div class="form-hint">{{ CONFIG_HELP.mediaProxy }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="自动排序">
+              <el-tag type="success" effect="plain">自动排序（固定）</el-tag>
+              <div class="form-hint">{{ CONFIG_HELP.autoRank }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="并发竞争候选数">
+              <el-input-number v-model="form.maxParallelCandidates" :min="1" :max="8" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.maxParallelCandidates }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="8">
+            <el-form-item label="后续候选延迟（毫秒）">
+              <el-input-number v-model="form.hedgeDelayMs" :min="0" :max="10000" :step="50" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.hedgeDelayMs }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="24">
+            <el-form-item label="健康评分半衰期（小时）">
+              <el-input-number v-model="form.healthScoreHalfLifeHours" :min="1" :max="720" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.healthScoreHalfLifeHours }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="故障冷却（秒）">
+              <el-input-number v-model="form.cooldownSeconds" :min="0" :max="86400" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.cooldownSeconds }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="故障阈值">
+              <el-input-number v-model="form.failureThreshold" :min="1" :max="20" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.failureThreshold }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="音源请求超时（毫秒）">
+              <el-input-number v-model="form.requestTimeoutMs" :min="1000" :max="120000" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.requestTimeoutMs }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="单次解析总预算（毫秒）">
+              <el-input-number v-model="form.resolveBudgetMs" :min="3000" :max="120000" :step="1000" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.resolveBudgetMs }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24">
+            <el-form-item label="GitHub 仓库 API 地址">
+              <el-input v-model="form.githubApiUrl" readonly>
+                <template #prefix>
+                  <el-tag size="small" type="info" effect="plain">固定</el-tag>
+                </template>
+              </el-input>
+              <div class="form-hint">{{ CONFIG_HELP.githubApiUrl }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24">
+            <el-form-item label="下载代理模板">
+              <el-input
+                v-model="form.downloadProxyTemplate"
+                type="textarea"
+                :rows="6"
+                placeholder="一行一个代理，例如：&#10;https://gh-proxy.com/{url}&#10;https://ghproxy.net/{url}"
+              />
+              <div class="form-hint">{{ CONFIG_HELP.downloadProxyTemplate }}</div>
+              <div class="proxy-actions">
+                <el-button size="small" @click="fillProxyPresets">填入常用代理</el-button>
+                <span class="proxy-count">当前已配置 {{ proxyLines.length }} 个代理</span>
+              </div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+    </el-card>
+  </div>
+</template>
+
+<style scoped>
+.config-alert {
+  margin-bottom: 18px;
+}
+.form-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.form-hint code {
+  color: var(--el-color-primary);
+}
+.proxy-count {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.proxy-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+</style>
