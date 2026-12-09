@@ -53,21 +53,50 @@ docker run -d --name lxgateway --restart unless-stopped \
 
 ### 方式二：Docker Compose 编排
 
+无需下载源码。新建目录并进入：
+
 ```bash
-git clone https://github.com/jiangbkvir/lxgateway.git
+mkdir -p lxgateway
 cd lxgateway
-cp .env.example .env    # 可选：修改 ADMIN_PASSWORD
-docker compose up -d
+mkdir -p data musicScript
 ```
 
-或使用预构建镜像，不依赖本地构建：
+在同一目录创建 `docker-compose.yml`，内容如下：
+
+```yaml
+services:
+  lxgateway:
+    # 需要基于本地源码构建时取消注释，并保证当前目录有 Dockerfile
+    # build: .
+    image: ghcr.io/jiangbkvir/lxgateway:latest
+    container_name: lxgateway
+    restart: unless-stopped
+    ports:
+      - "9530:3000"
+    environment:
+      TZ: Asia/Shanghai
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /app/data
+      MUSIC_SCRIPT_DIR: /app/data/musicScript
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      # 数据库、脚本快照、同步记录等全部落在 ./data
+      - ./data:/app/data
+      # 下载到的音源脚本单独持久化，容器重建或升级后仍可直接使用
+      - ./musicScript:/app/data/musicScript
+```
+
+然后启动：
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-需要本地构建时执行 `docker compose up -d --build`，会用当前源码构建并打上同一镜像名。
+可选：在 `.env` 中设置 `ADMIN_PASSWORD=你的密码` 覆盖首次初始化的默认密码；不设置时使用 `lxgateway`。
+
+如果确实基于源码本地构建，取消 `build: .` 注释后执行 `docker compose up -d --build`。
 
 Compose 会把容器的 `0.0.0.0:3000` 映射到宿主机 `9530`，因此可通过宿主机局域网 IP 访问。直接运行 `npm start` 时默认只监听 `127.0.0.1:3000`；需要局域网访问时设置 `HOST=0.0.0.0`。
 

@@ -1,6 +1,7 @@
 services:
   lxgateway:
-    build: .
+    # 需要基于本地源码构建时取消注释，并保证当前目录有 Dockerfile
+    # build: .
     image: ghcr.io/jiangbkvir/lxgateway:latest
     container_name: lxgateway
     restart: unless-stopped
