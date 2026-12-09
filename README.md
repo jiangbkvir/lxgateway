@@ -194,8 +194,8 @@ musicScript/
 
 仓库内置 GitHub Actions 工作流 `.github/workflows/docker-publish.yml`：
 
-1. `verify`：安装依赖、运行测试、类型检查和生产依赖安全审计。
-2. `build-assets`：构建 Nuxt 管理后台并上传静态资源。
+1. `verify`：构建 Nuxt 管理后台，运行测试、类型检查和生产依赖安全审计，并上传静态资源。
+2. `build-assets`：打包项目源码产物。
 3. `build-image`：下载后台静态资源，单次构建 `linux/amd64` 镜像并上传镜像产物。
 4. `push-ghcr` / `push-dockerhub`：复用同一镜像产物，并行推送到 GitHub Container Registry 和 Docker Hub。
 

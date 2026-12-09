@@ -43,6 +43,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build admin UI
+        run: npm run build:admin
+
       - name: Run tests
         run: npm test
 
@@ -52,8 +55,15 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Upload admin UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-ui
+          path: public/admin-ui
+          retention-days: 1
+
   build-assets:
-    name: 2. 构建管理后台
+    name: 2. 打包项目源码
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,23 +72,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+      - name: Collect source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/source"
+          tar --exclude=.git --exclude=node_modules --exclude=.nuxt --exclude=.output --exclude=data --exclude=musicScript -cf "${RUNNER_TEMP}/source/project.tar" .
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build admin UI
-        run: npm run build:admin
-
-      - name: Upload admin UI
+      - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: admin-ui
-          path: public/admin-ui
+          name: source
+          path: ${{ runner.temp }}/source/project.tar
           retention-days: 1
 
   build-image:
@@ -91,6 +96,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download source archive
+        uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: ${{ runner.temp }}
+
+      - name: Extract source archive
+        shell: bash
+        run: tar -xf "${{ runner.temp }}/project.tar" -C "${{ github.workspace }}"
 
       - name: Download admin UI
         uses: actions/download-artifact@v4
