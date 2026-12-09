@@ -42,7 +42,7 @@ docker run -d --name lxgateway --restart unless-stopped \
   -e GITHUB_TOKEN=${GITHUB_TOKEN:-} \
   -v "$PWD/data:/app/data" \
   -v "$PWD/musicScript:/app/data/musicScript" \
-  docker.io/jiangbkvir/lxgateway:latest
+  jiangbkvir/lxgateway:latest
 ```
 
 ### 方式二：Docker Compose 编排
@@ -62,7 +62,8 @@ services:
   lxgateway:
     # 需要基于本地源码构建时取消注释，并保证当前目录有 Dockerfile
     # build: .
-    image: docker.io/jiangbkvir/lxgateway:latest
+    # image: docker.io/jiangbkvir/lxgateway:latest
+    image: jiangbkvir/lxgateway:latest
     container_name: lxgateway
     restart: unless-stopped
     ports:
@@ -204,7 +205,8 @@ Pull Request 只执行验证与构建，不推送镜像。推送到 `main`、推
 默认镜像地址：
 
 ```text
-docker.io/jiangbkvir/lxgateway:latest
+jiangbkvir/lxgateway:latest
+# docker.io/jiangbkvir/lxgateway:latest
 ghcr.io/jiangbkvir/lxgateway:latest
 ```
 

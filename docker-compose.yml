@@ -1,6 +1,7 @@
 services:
   lxgateway:
-    image: docker.io/jiangbkvir/lxgateway:latest
+    # image: docker.io/jiangbkvir/lxgateway:latest
+    image: jiangbkvir/lxgateway:latest
     container_name: lxgateway
     restart: unless-stopped
     ports:
