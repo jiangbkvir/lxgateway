@@ -120,6 +120,7 @@ export interface OverviewPayload {
 }
 
 export interface UpdateRecord {
+  trigger?: 'auto' | 'manual' | 'startup'
   status?: string
   checkedAt?: string
   finishedAt?: string

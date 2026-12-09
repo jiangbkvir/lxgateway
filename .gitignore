@@ -5,6 +5,8 @@ dist
 public/admin-ui/
 data/*
 !data/.gitkeep
+musicScript/*
+!musicScript/.gitkeep
 .env
 *.log
 .DS_Store

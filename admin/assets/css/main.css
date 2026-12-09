@@ -437,6 +437,35 @@ a {
   gap: 4px;
 }
 
+.platform-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.filter-label {
+  color: var(--gateway-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.platform-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.platform-switch .el-radio-button {
+  margin-right: 0;
+}
+
+.platform-switch .el-radio-button__inner {
+  border-radius: 8px;
+  border-left: 1px solid var(--el-border-color);
+}
+
 .filter-grid {
   display: grid;
   grid-template-columns: minmax(140px, 180px) minmax(140px, 180px) minmax(190px, 1fr) auto;

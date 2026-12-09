@@ -292,15 +292,24 @@ const removeCustom = async (row: SourceRow): Promise<void> => {
 <template>
   <div v-loading="loading" class="page-stack">
     <el-card class="gateway-card" shadow="never">
-      <div class="filter-grid">
-        <el-select v-model="platform" placeholder="选择平台" @change="loadRanking">
-          <el-option
+      <div class="platform-filter">
+        <span class="filter-label">平台</span>
+        <el-radio-group
+          v-model="platform"
+          class="platform-switch"
+          @change="loadRanking"
+        >
+          <el-radio-button
             v-for="item in availablePlatforms"
             :key="item"
-            :label="platformLabel(item)"
             :value="item"
-          />
-        </el-select>
+          >
+            {{ platformLabel(item) }}
+          </el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <div class="filter-grid">
         <el-select v-model="rankingQuality" placeholder="排序音质" style="width: 130px" @change="loadRanking">
           <el-option v-for="item in qualityOptions" :key="item" :label="`按 ${item}`" :value="item" />
         </el-select>

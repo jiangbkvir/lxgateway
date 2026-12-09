@@ -82,7 +82,7 @@ export async function login(baseUrl: string, password = '{{SECRET_lxgateway-test
   const response = await fetch(`${baseUrl}/api/admin/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password }),
+    body: JSON.stringify({ username: 'lxgateway', password }),
   })
   const cookies = response.headers.getSetCookie?.() ?? []
   const body = await response.json() as { csrf?: string; [key: string]: unknown }

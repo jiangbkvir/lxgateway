@@ -6,9 +6,10 @@ import type { Readable } from 'node:stream'
 import yauzl from 'yauzl'
 import iconv from 'iconv-lite'
 import { config, paths, DEFAULT_GITHUB_API_URL, normalizeGithubApiUrl } from '../config/index.js'
-import { readState, updateState, appendUpdate, readRuntimeConfig } from '../store/index.js'
+import { readState, updateState, appendUpdate, readRuntimeConfig, hasRecentStatus, initialize } from '../store/index.js'
 import { inspectScript } from './runtime.js'
 import type { ScriptMeta } from './runtime.js'
+import { persistentScriptName } from './script-name.js'
 import { invalidateCache } from '../gateway/resolver.js'
 import { invalidateScriptCache } from '../gateway/script-cache.js'
 import type { GitHubAsset, GitHubRelease, Platform, SourceEntry, SourcePlatformInfo, UpdateRecord } from '../types.js'
@@ -27,6 +28,13 @@ interface ZipFile {
   close(): void
 }
 
+interface PendingScript {
+  key: string
+  fileName: string
+  category: string
+  code: string
+}
+
 let syncing: Promise<UpdateRecord> | null = null
 let timer: NodeJS.Timeout | null = null
 let lastSync: string | null = null
@@ -36,6 +44,41 @@ let nextSyncAt: string | null = null
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 const keyOf = (item: Pick<SourceEntry, 'category' | 'fileName' | 'name'>): string => `${item.category ?? ''}/${item.fileName ?? ''}/${item.name ?? ''}`
+
+const MUSIC_SCRIPT_MANIFEST = '.manifest.json'
+
+async function persistScriptsToMusicDir(items: Array<{ item: SourceEntry; code: string }>): Promise<void> {
+  await fsp.mkdir(paths.musicScript, { recursive: true })
+  const manifestPath = path.join(paths.musicScript, MUSIC_SCRIPT_MANIFEST)
+  let previous: string[] = []
+  try {
+    const parsed = JSON.parse(await fsp.readFile(manifestPath, 'utf8')) as unknown
+    if (Array.isArray(parsed)) previous = parsed.filter((value): value is string => typeof value === 'string')
+  } catch {}
+
+  const written: string[] = []
+  const failures: string[] = []
+  await Promise.all(items.map(async ({ item, code }) => {
+    const fileName = persistentScriptName(item)
+    try {
+      await fsp.writeFile(path.join(paths.musicScript, fileName), code, { mode: 0o600 })
+      written.push(fileName)
+    } catch (error) {
+      failures.push(`${fileName}: ${errorMessage(error)}`)
+    }
+  }))
+  if (failures.length) {
+    console.warn(`[updater] ${failures.length} 个脚本写入 musicScript 失败:\n${failures.join('\n')}`)
+  }
+
+  // 只清理上一次由本程序写入、本次已下架的文件，用户手动放入的脚本不会被删除。
+  const keep = new Set(written)
+  await Promise.allSettled(previous
+    .filter(fileName => !keep.has(fileName))
+    .map(fileName => fsp.rm(path.join(paths.musicScript, fileName), { force: true })))
+
+  await fsp.writeFile(manifestPath, JSON.stringify([...keep].sort(), null, 2), { mode: 0o600 }).catch(() => {})
+}
 
 export function decodeZipName(rawName: Buffer | string, utf8: boolean): string {
   if (utf8) return String(rawName)
@@ -190,12 +233,6 @@ async function extractScripts(zipPath: string, tag: string): Promise<SourceEntry
   const staging = `${target}.staging-${process.pid}`
   await fsp.mkdir(staging, { recursive: true })
   let zip: ZipFile | undefined
-  interface PendingScript {
-    key: string
-    fileName: string
-    category: string
-    code: string
-  }
   const pending: PendingScript[] = []
   try {
     zip = await openZip(zipPath)
@@ -270,6 +307,10 @@ async function extractScripts(zipPath: string, tag: string): Promise<SourceEntry
     try { await fsp.rename(target, oldBackup) } catch {}
     await fsp.rename(staging, target)
     await fsp.rm(oldBackup, { recursive: true, force: true }).catch(() => {})
+    // 另存一份到持久化目录，release 快照被清理后仍可继续使用这些脚本。
+    await persistScriptsToMusicDir(entries.flatMap((item, index) =>
+      pending[index] ? [{ item, code: pending[index].code }] : [],
+    ))
     return entries
   } catch (error) {
     await fsp.rm(staging, { recursive: true, force: true }).catch(() => {})
@@ -322,11 +363,13 @@ async function cleanupScriptSnapshots(currentTag: string, previousTag?: string |
     .map(entry => fsp.rm(path.join(paths.scripts, entry.name), { recursive: true, force: true })))
 }
 
-export async function syncRelease({ force = false }: { force?: boolean } = {}): Promise<UpdateRecord> {
+export type SyncTrigger = 'auto' | 'manual' | 'startup'
+
+export async function syncRelease({ force = false, trigger = 'auto' }: { force?: boolean; trigger?: SyncTrigger } = {}): Promise<UpdateRecord> {
   if (syncing) return syncing
   syncing = (async () => {
     const started = Date.now()
-    const record: UpdateRecord = { time: new Date().toISOString(), action: 'sync', status: 'pending' }
+    const record: UpdateRecord = { time: new Date().toISOString(), action: 'sync', trigger, status: 'pending' }
     let tempDir: string | null = null
     try {
       const state = await readState()
@@ -344,7 +387,10 @@ export async function syncRelease({ force = false }: { force?: boolean } = {}): 
         record.status = 'skipped'
         record.release = release.tag_name
         record.message = '已经是最新版本'
-        appendUpdate(record)
+        const runtimeConfig = await readRuntimeConfig()
+        const throttleMs = Math.max(60, runtimeConfig.syncIntervalHours) * 3600000
+        const since = new Date(Date.now() - throttleMs).toISOString()
+        if (!hasRecentStatus('skipped', release.tag_name, since)) appendUpdate(record)
         return record
       }
       tempDir = path.join(paths.scripts, `.tmp-${release.tag_name}`)
@@ -405,10 +451,8 @@ export async function syncRelease({ force = false }: { force?: boolean } = {}): 
 }
 
 export async function runSyncOnce(): Promise<UpdateRecord> {
-  await fsp.mkdir(config.dataDir, { recursive: true })
-  await fsp.mkdir(paths.scripts, { recursive: true })
-  await fsp.mkdir(paths.custom, { recursive: true })
-  const record = await syncRelease({ force: true })
+  await initialize()
+  const record = await syncRelease({ force: true, trigger: 'manual' })
   console.log(JSON.stringify(record, null, 2))
   return record
 }
@@ -431,14 +475,14 @@ export function startScheduler(): () => void {
     .then(() => readRuntimeConfig())
     .then(current => {
       if (!current.syncOnStart) return null
-      return syncRelease()
+      return syncRelease({ trigger: 'startup' })
     })
     .catch(error => console.error('[updater] 初始同步失败:', errorMessage(error)))
   timer = setInterval(async () => {
     if (syncing) return
     if (nextSyncAt && Date.now() < Date.parse(nextSyncAt)) return
     try {
-      await syncRelease()
+      await syncRelease({ trigger: 'auto' })
       await rescheduleSync()
     } catch (error) {
       console.error('[updater] 定时同步失败:', errorMessage(error))

@@ -20,6 +20,8 @@ export {
   appendUpdate,
   listUpdates,
   pruneUpdates,
+  clearUpdates,
+  hasRecentStatus,
 } from './records.js'
 
 export { openDatabase, closeDatabase } from './database.js'

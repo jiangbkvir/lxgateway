@@ -23,7 +23,7 @@ interface ApiOptions {
 }
 
 const csrf: Ref<string> = ref('')
-const username: Ref<string> = ref('admin')
+const username: Ref<string> = ref('lxgateway')
 
 export const useAuth = () => {
   const login = async (name: string, password: string): Promise<ApiResult> => {
@@ -47,7 +47,7 @@ export const useAuth = () => {
       const data = await response.json()
       if (data.code === 0) {
         csrf.value = data.csrf ?? ''
-        username.value = data.username ?? 'admin'
+        username.value = data.username ?? 'lxgateway'
       }
     } catch {}
   }

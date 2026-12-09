@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
-import { config, paths, defaultAdminUser, runtimeDefaults, upgradeDownloadProxyTemplate } from '../config/index.js'
+import { config, paths, defaultAdminUser, defaultAdminPassword, runtimeDefaults, upgradeDownloadProxyTemplate } from '../config/index.js'
 import { db, transaction, getSetting, setSetting } from './database.js'
 import type {
   AdminInfo,
@@ -399,8 +399,17 @@ export async function verifyPassword(password: string, stored?: string | null): 
 
 export async function ensureAdmin(password: string): Promise<boolean> {
   const state = await readState()
-  if (state.admin?.passwordHash) return false
-  if (!password) return false
+  if (state.admin?.passwordHash) {
+    // 早期版本默认管理员名为 admin，这里一次性迁移为 lxgateway，保留原密码。
+    if (state.admin.username === 'admin') {
+      await updateState(draft => {
+        if (draft.admin?.username === 'admin') draft.admin.username = defaultAdminUser
+      })
+      console.log('[auth] 已将默认管理员用户名 admin 迁移为 lxgateway')
+    }
+    return false
+  }
+  if (!password) password = defaultAdminPassword
   const passwordHash = await hashPassword(password)
   await updateState(draft => {
     draft.admin = {
@@ -497,6 +506,7 @@ export async function initializeStore(): Promise<void> {
   await fs.mkdir(config.dataDir, { recursive: true })
   await fs.mkdir(paths.scripts, { recursive: true })
   await fs.mkdir(paths.custom, { recursive: true })
+  await fs.mkdir(paths.musicScript, { recursive: true })
   await migrateLegacyState()
   resetStateCache()
   const state = await readState()

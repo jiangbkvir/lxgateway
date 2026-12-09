@@ -1,5 +1,4 @@
 import http from 'node:http'
-import crypto from 'node:crypto'
 import path from 'node:path'
 import type { IncomingMessage } from 'node:http'
 import { config } from '../config/index.js'
@@ -132,12 +131,12 @@ server.headersTimeout = 125000
 async function main() {
   resetStateCache()
   await initialize()
-  const initialPassword = config.adminPassword || crypto.randomBytes(12).toString('base64url')
+  const initialPassword = config.adminPassword || 'lxgateway'
   const created = await ensureAdmin(initialPassword)
   if (created && config.adminPassword) {
-    console.log('[auth] 已使用 ADMIN_PASSWORD 创建管理员 admin，请登录后尽快修改密码')
+    console.log('[auth] 已使用 ADMIN_PASSWORD 创建管理员 lxgateway，请登录后尽快修改密码')
   } else if (created) {
-    console.log(`[auth] 未设置 ADMIN_PASSWORD，已生成临时管理员密码：${initialPassword}`)
+    console.log(`[auth] 已创建默认管理员：lxgateway / ${initialPassword}`)
     console.log('[auth] 请登录后立即在后台修改密码')
   } else {
     // 已有管理员时不允许通过环境变量覆盖密码，避免重启把用户密码重置回默认值。

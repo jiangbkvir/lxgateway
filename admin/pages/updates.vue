@@ -3,6 +3,7 @@ const gateway = useGateway()
 const { formatTime } = useTime()
 const syncing = ref(false)
 const loading = ref(true)
+const clearing = ref(false)
 
 onMounted(async () => {
   try {
@@ -29,6 +30,17 @@ const syncNow = async () => {
   }
 }
 
+const clearLogs = async () => {
+  clearing.value = true
+  try {
+    await apiFetch('/api/admin/updates/clear', { method: 'POST' })
+    ElMessage.success('同步日志已清空')
+    await gateway.refreshBase()
+  } finally {
+    clearing.value = false
+  }
+}
+
 const logs = computed(() => gateway.updates.value ?? [])
 
 const STATUS_TEXT: Record<string, string> = {
@@ -45,6 +57,15 @@ const statusType = (status: string | undefined): 'success' | 'danger' | 'info' =
 }
 
 const statusText = (status: string | undefined): string => STATUS_TEXT[status ?? ''] ?? status ?? '—'
+
+const TRIGGER_TEXT: Record<string, string> = {
+  auto: '自动任务',
+  manual: '手动同步',
+  startup: '项目启动',
+}
+
+const triggerText = (trigger: string | undefined): string =>
+  TRIGGER_TEXT[trigger ?? ''] ?? '自动任务'
 </script>
 
 <template>
@@ -102,7 +123,12 @@ const statusText = (status: string | undefined): string => STATUS_TEXT[status ??
             <h2>同步日志</h2>
             <p>记录新增、移除、保留与失败原因</p>
           </div>
-          <el-tag effect="plain">{{ logs.length }} 条</el-tag>
+          <div class="toolbar-row">
+            <el-tag effect="plain">{{ logs.length }} 条</el-tag>
+            <el-button type="danger" plain :loading="clearing" @click="clearLogs">
+              清空日志
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -110,6 +136,17 @@ const statusText = (status: string | undefined): string => STATUS_TEXT[status ??
         <el-table-column label="时间" width="190">
           <template #default="{ row }">
             {{ formatTime(row.time) }}
+          </template>
+        </el-table-column>
+        <el-table-column label="同步类型" width="110">
+          <template #default="{ row }">
+            <el-tag
+              :type="row.trigger === 'manual' ? 'warning' : row.trigger === 'startup' ? 'info' : 'primary'"
+              size="small"
+              effect="plain"
+            >
+              {{ triggerText(row.trigger) }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="110">

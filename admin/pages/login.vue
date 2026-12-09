@@ -2,7 +2,7 @@
 definePageMeta({ layout: false })
 
 const auth = useAuth()
-const form = reactive({ username: 'admin', password: '' })
+const form = reactive({ username: 'lxgateway', password: '' })
 const error = ref('')
 const busy = ref(false)
 
@@ -42,7 +42,7 @@ const submit = async () => {
             v-model="form.username"
             size="large"
             autocomplete="username"
-            placeholder="admin"
+            placeholder="lxgateway"
           />
         </el-form-item>
         <el-form-item label="密码">

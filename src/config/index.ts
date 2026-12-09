@@ -61,6 +61,8 @@ export const paths = {
   legacyUpdates: path.join(config.dataDir, 'updates.ndjson'),
   scripts: path.join(config.dataDir, 'scripts'),
   custom: path.join(config.dataDir, 'custom'),
+  // 下载到的音源脚本持久化目录：不随 release 快照清理，Docker 中单独挂载即可长期保存。
+  musicScript: path.resolve(process.env.MUSIC_SCRIPT_DIR ?? path.join(config.dataDir, 'musicScript')),
 }
 
 // 常用 GitHub 下载代理，一行一个；按顺序轮询，靠前的优先。
@@ -152,4 +154,5 @@ export const platformReferers: Record<Exclude<Platform, 'local'>, string> = {
 
 export const playbackUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
 export const standardQualitys = ['128k', '320k', 'flac', 'flac24bit'] as const
-export const defaultAdminUser = 'admin'
+export const defaultAdminUser = 'lxgateway'
+export const defaultAdminPassword = 'lxgateway'

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { root, startServer, waitFor, readDatabase } from './helpers.js'
+import { persistentScriptName } from '../src/lx/script-name.js'
 
 const password = '{{SECRET_lxgateway-test-password}}'
 
@@ -113,6 +114,76 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
     assert.match(sourceScript, /globalThis/)
     assert.doesNotMatch(sourceScript, /\/api\/resolve/)
     assert.equal(sourceScript.includes(String(token)), false)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
+test('resolver keeps working from musicScript after release snapshots are removed', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-persist-'))
+  const scripts = path.join(dataDir, 'scripts', 'test')
+  const musicDir = path.join(dataDir, 'musicScript')
+  await fs.mkdir(scripts, { recursive: true })
+  await fs.mkdir(musicDir, { recursive: true })
+  await fs.writeFile(path.join(scripts, 's.js'), await fs.readFile(path.join(root, 'test/fixtures/success.js')))
+
+  const source = {
+    key: 's.js',
+    fileName: 's.js',
+    category: '优质',
+    name: 'Success',
+    enabled: true,
+    platforms: { kw: { name: 'Success', actions: ['musicUrl'], qualitys: ['128k'] } },
+  }
+  await fs.writeFile(
+    path.join(musicDir, persistentScriptName(source)),
+    await fs.readFile(path.join(root, 'test/fixtures/success.js')),
+  )
+  await fs.writeFile(
+    path.join(dataDir, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      admin: null,
+      runtime: { syncOnStart: false, cacheTtlSeconds: 0, verifyPlayback: false, mediaProxy: false },
+      release: { tag: 'test' },
+      sources: [source],
+      health: {},
+      sessions: {},
+    }),
+  )
+
+  const port = 39580 + Math.floor(Math.random() * 400)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: password, MUSIC_SCRIPT_DIR: musicDir },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(token)
+    // 模拟版本快照被清理，只保留独立挂载的 musicScript 目录。
+    await fs.rm(scripts, { recursive: true, force: true })
+
+    const response = await fetch(`${baseUrl}/${token}/api/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'kw',
+        action: 'musicUrl',
+        info: { type: '128k', musicInfo: { songmid: 'persisted' } },
+      }),
+    })
+    const body = await response.json()
+    assert.equal(body.code, 0)
+    assert.equal(body.url, 'https://example.com/persisted.mp3')
+    assert.equal(body.sourceKey, '优质/s.js/Success')
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

@@ -192,6 +192,7 @@ export interface GitHubRelease {
 export interface UpdateRecord {
   time: string
   action?: string
+  trigger?: 'auto' | 'manual' | 'startup'
   status: string
   release?: string | null
   message?: string

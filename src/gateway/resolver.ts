@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { config, paths } from '../config/index.js'
 import { readState, readRuntimeConfig, updateRuntimeConfig, updateStateHealth, appendRecord } from '../store/index.js'
 import { callScript } from '../lx/runtime.js'
+import { persistentScriptName } from '../lx/script-name.js'
 import { loadCachedScript } from './script-cache.js'
 import { verifyPlaybackUrl } from './playback.js'
 import { buildProxiedMediaUrl } from './media-proxy.js'
@@ -138,6 +139,10 @@ async function loadScript(entry: SourceEntry): Promise<string> {
   if (entry.category === '自定义' && entry.customKey) {
     return loadCachedScript(path.join(paths.custom, entry.customKey))
   }
+  // 自动导入的音源优先读取持久化目录，快照被清理后仍可继续解析。
+  try {
+    return await loadCachedScript(path.join(paths.musicScript, persistentScriptName(entry)))
+  } catch {}
   const state = await readState()
   const release = state.release?.tag
   const keys = [...new Set([entry.key, entry.sourceKey, entry.scriptKey, entry.fileName].filter((value): value is string => Boolean(value)))]

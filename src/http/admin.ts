@@ -24,6 +24,7 @@ import {
   pruneRecords,
   listUpdates,
   pruneUpdates,
+  clearUpdates,
 } from '../store/index.js'
 import { getSyncStatus, rescheduleSync, syncRelease } from '../lx/updater.js'
 import { getCacheStats, testSource, invalidateCache } from '../gateway/resolver.js'
@@ -468,7 +469,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/sync' && req.method === 'POST') {
     try {
-      const result = await syncRelease({ force: true })
+      const result = await syncRelease({ force: true, trigger: 'manual' })
       await rescheduleSync()
       return json(res, 200, { code: 0, result })
     } catch (error) {
@@ -478,6 +479,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/updates' && req.method === 'GET') {
     return json(res, 200, { code: 0, records: listUpdates(200) })
+  }
+
+  if (pathname === '/api/admin/updates/clear' && req.method === 'POST') {
+    clearUpdates()
+    return json(res, 200, { code: 0 })
   }
 
   return json(res, 404, { code: 1, message: '接口不存在' })

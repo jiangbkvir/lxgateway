@@ -136,6 +136,17 @@ export function appendUpdate(entry: UpdateRecord): void {
   )
 }
 
+export function clearUpdates(): void {
+  db().exec('DELETE FROM updates')
+}
+
+export function hasRecentStatus(status: string, release: string, sinceIso: string): boolean {
+  const row = db().prepare(`
+    SELECT 1 FROM updates WHERE status = ? AND release_tag = ? AND time >= ? LIMIT 1
+  `).get(status, release, sinceIso)
+  return Boolean(row)
+}
+
 export function listUpdates(limit = 200): UpdateRecord[] {
   const rows = db().prepare('SELECT payload FROM updates ORDER BY row_id DESC LIMIT ?')
     .all(Math.min(Math.max(Number(limit) || 200, 1), 1000)) as unknown as Array<{ payload: string }>
