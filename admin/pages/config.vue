@@ -41,6 +41,22 @@ const load = async () => {
         form.sourceOrigin = ''
       }
     }
+    // Auto-detect and persist sourceOrigin if still empty
+    if (!form.sourceOrigin && typeof window !== 'undefined') {
+      const detectedOrigin = new URL(window.location.href).origin
+      form.sourceOrigin = detectedOrigin
+      // Persist to database via API
+      await apiFetch('/api/admin/runtime', {
+        method: 'PUT',
+        body: { sourceOrigin: detectedOrigin }
+      })
+      .then(res => {
+        if (res.code === 0) {
+          ElMessage.success('检测到访问地址并已保存到数据库')
+        }
+      })
+      .catch(() => {})
+    }
     proxyPresets.value = Array.isArray(result.downloadProxyPresets) ? result.downloadProxyPresets : []
     defaults.value = (result.defaults ?? {}) as Partial<RuntimeConfigPayload>
   }
