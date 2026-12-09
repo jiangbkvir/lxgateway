@@ -31,7 +31,9 @@ const load = async () => {
   const result = await apiFetch('/api/admin/runtime')
   if (result.code === 0) {
     Object.assign(form, result.config)
-    if (!form.sourceOrigin && gateway.sourceUrl.value) {
+    if (!form.sourceOrigin && typeof window !== 'undefined') {
+      form.sourceOrigin = new URL(window.location.href).origin
+    } else if (!form.sourceOrigin && gateway.sourceUrl.value) {
       try {
         form.sourceOrigin = new URL(gateway.sourceUrl.value).origin
       } catch {

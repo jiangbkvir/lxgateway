@@ -14,6 +14,7 @@ import {
 const route = useRoute()
 const auth = useAuth()
 const drawer = ref(false)
+const checkingSourceOrigin = ref(false)
 const menu = [
   { path: '/', label: '概览', icon: DataLine },
   { path: '/sources', label: '音源管理', icon: Files },
@@ -34,7 +35,54 @@ const navigate = (path: string): void => {
 onMounted(async () => {
   await auth.initialize()
   if (!auth.loggedIn.value) await navigateTo('/login')
+  await checkSourceOrigin()
 })
+
+const checkSourceOrigin = async () => {
+  if (checkingSourceOrigin.value || !auth.loggedIn.value) return
+  checkingSourceOrigin.value = true
+  try {
+    const gateway = useGateway()
+    await gateway.refreshBase()
+    if (gateway.sourceOrigin.value || typeof window === 'undefined') return
+    const currentOrigin = new URL(window.location.href).origin
+    let value = ''
+    try {
+      const result = await ElMessageBox.prompt(
+        '系统未记录对外访问地址。已自动填入当前浏览器地址，请确认协议、域名和端口是否正确。',
+        '设置对外访问地址',
+        {
+          confirmButtonText: '保存并使用',
+          cancelButtonText: '稍后设置',
+          inputValue: currentOrigin,
+          inputValidator: input => {
+            try {
+              const parsed = new URL(String(input ?? ''))
+              return /^https?:$/.test(parsed.protocol) && parsed.host ? true : '请输入合法的 http(s) 地址'
+            } catch {
+              return '请输入合法的 http(s) 地址，例如 https://example.com:8888'
+            }
+          },
+        },
+      )
+      value = String(result.value ?? '').trim().replace(/\/+$/, '')
+    } catch {
+      return
+    }
+    const data = await apiFetch('/api/admin/runtime', {
+      method: 'PUT',
+      body: { sourceOrigin: value },
+    })
+    if (data.code === 0) {
+      ElMessage.success('对外访问地址已保存')
+      await gateway.refreshBase()
+    } else {
+      ElMessage.error(data.message ?? '保存失败')
+    }
+  } finally {
+    checkingSourceOrigin.value = false
+  }
+}
 </script>
 
 <template>
