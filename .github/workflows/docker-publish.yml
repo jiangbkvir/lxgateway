@@ -46,6 +46,9 @@ jobs:
       - name: Run type checks
         run: npm run typecheck
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
   publish:
     name: Build and publish image
     needs: verify

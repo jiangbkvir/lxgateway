@@ -98,7 +98,7 @@ function publicSource(source: SourceEntry) {
     scriptKey: source.key ?? '',
     name: source.name,
     version: source.version,
-    author: PROJECT_AUTHOR,
+    author: source.author || PROJECT_AUTHOR,
     description: source.description,
     homepage: source.homepage,
     category: source.category,
@@ -235,6 +235,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         hedgeDelayMs: runtimeConfig.hedgeDelayMs,
         healthScoreHalfLifeHours: runtimeConfig.healthScoreHalfLifeHours,
         maxRecordAgeDays: runtimeConfig.maxRecordAgeDays,
+        maxRecordRows: runtimeConfig.maxRecordRows,
       },
       sourceRoute: state.sourceToken ? `/${state.sourceToken}` : null,
       resolveRoute: state.sourceToken ? `/${state.sourceToken}/api/resolve` : null,
@@ -273,13 +274,14 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       'hedgeDelayMs',
       'healthScoreHalfLifeHours',
       'maxRecordAgeDays',
+      'maxRecordRows',
     ]
     const updates: Record<string, unknown> = {}
     for (const key of allowedKeys) {
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
       else if (key === 'verifyPlayback' || key === 'mediaProxy') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
-      else if (['cacheTtlSeconds', 'verifyTimeoutMs', 'cooldownSeconds', 'failureThreshold', 'resolveBudgetMs', 'requestTimeoutMs', 'maxParallelCandidates', 'hedgeDelayMs', 'healthScoreHalfLifeHours', 'maxRecordAgeDays'].includes(key)) updates[key] = Number(body[key])
+      else if (['cacheTtlSeconds', 'verifyTimeoutMs', 'cooldownSeconds', 'failureThreshold', 'resolveBudgetMs', 'requestTimeoutMs', 'maxParallelCandidates', 'hedgeDelayMs', 'healthScoreHalfLifeHours', 'maxRecordAgeDays', 'maxRecordRows'].includes(key)) updates[key] = Number(body[key])
       else updates[key] = body[key]
     }
     if (updates.syncIntervalHours !== undefined) updates.syncIntervalHours = Math.max(1, Math.trunc(Number(updates.syncIntervalHours)))
@@ -293,6 +295,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     if (updates.hedgeDelayMs !== undefined) updates.hedgeDelayMs = Math.max(0, Math.min(10000, Math.trunc(Number(updates.hedgeDelayMs))))
     if (updates.healthScoreHalfLifeHours !== undefined) updates.healthScoreHalfLifeHours = Math.max(1, Math.trunc(Number(updates.healthScoreHalfLifeHours)))
     if (updates.maxRecordAgeDays !== undefined) updates.maxRecordAgeDays = Math.max(1, Math.trunc(Number(updates.maxRecordAgeDays)))
+    if (updates.maxRecordRows !== undefined) updates.maxRecordRows = Math.max(100, Math.min(2_000_000, Math.trunc(Number(updates.maxRecordRows))))
     if (Object.keys(updates).length) {
       await updateRuntimeConfig(draft => {
         Object.assign(draft, updates as Partial<RuntimeConfig>)
@@ -462,7 +465,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   if (pathname === '/api/admin/records/prune' && req.method === 'POST') {
     const runtimeConfig = await readRuntimeConfig()
     // keep=0 表示只按时间清理，不能因为“保留最新 N 条”把未过期记录一起删掉。
-    pruneRecords(runtimeConfig.maxRecordAgeDays, 0)
+    pruneRecords(runtimeConfig.maxRecordAgeDays, runtimeConfig.maxRecordRows)
     pruneUpdates(runtimeConfig.maxRecordAgeDays, 0)
     return json(res, 200, { code: 0 })
   }

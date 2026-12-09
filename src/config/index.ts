@@ -31,8 +31,12 @@ const integer = (name: string, fallback: number, min = 1): number => {
 export const config = {
   host: process.env.HOST ?? '127.0.0.1',
   port: integer('PORT', 3000, 1),
+  publicOrigin: process.env.PUBLIC_ORIGIN?.trim().replace(/\/+$/, '') || '',
+  trustProxy: process.env.TRUST_PROXY?.trim() || '',
   dataDir: path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), 'data')),
   adminPassword: process.env.ADMIN_PASSWORD ?? '',
+  // 可选：GitHub 未认证请求限流很低（60 次/小时），配置 token 可稳定拉取 release。
+  githubToken: process.env.GITHUB_TOKEN ?? '',
   githubApiUrl: normalizeGithubApiUrl(process.env.GITHUB_API_URL ?? DEFAULT_GITHUB_API_URL),
   downloadProxyTemplate: '',
   syncIntervalHours: 6,
@@ -50,6 +54,7 @@ export const config = {
   hedgeDelayMs: 350,
   healthScoreHalfLifeHours: 72,
   maxRecordAgeDays: 30,
+  maxRecordRows: 50000,
   sessionTtlMs: integer('SESSION_TTL_HOURS', 168, 1) * 3600000,
   publicDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public'),
 }
@@ -115,6 +120,7 @@ export const runtimeDefaults = {
   hedgeDelayMs: 350,
   healthScoreHalfLifeHours: 72,
   maxRecordAgeDays: 30,
+  maxRecordRows: 50000,
 } satisfies RuntimeConfig
 
 export const platformOrder = ['kw', 'kg', 'tx', 'wy', 'mg', 'xm', 'qs', 'bili', 'ytb', 'sd', 'joox', 'local'] as const
@@ -129,7 +135,7 @@ export const platformDisplayNames: Record<Platform, string> = {
   qs: '汽水音乐',
   bili: '哔哩哔哩',
   ytb: 'YouTube',
-  sd: '汽水音乐',
+  sd: '汽水音乐（兼容）',
   joox: 'JOOX',
   local: '本地音乐',
 }

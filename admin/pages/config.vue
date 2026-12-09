@@ -20,6 +20,7 @@ const form = reactive({
   hedgeDelayMs: 350,
   healthScoreHalfLifeHours: 72,
   maxRecordAgeDays: 30,
+  maxRecordRows: 50000,
   githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
   downloadProxyTemplate: '',
 })
@@ -79,6 +80,7 @@ const CONFIG_HELP = {
   syncOnStart: '服务启动后立即检查一次上游版本；关闭则等到下一个定时周期。',
   cacheTtlSeconds: '同一平台、歌曲和音质的成功结果在此时长内优先复用，减少重复请求；0 表示关闭缓存。',
   maxRecordAgeDays: '处理记录和更新记录超过该天数后自动清理，避免 SQLite 持续膨胀。',
+  maxRecordRows: '处理记录最多保留多少条；超过后自动删除最旧记录，0 表示仅按天数清理。',
   verifyPlayback: '返回地址前用真实 Range 请求探测，过滤网页、空响应、403/404 等“假成功”；建议保持开启。',
   verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
   cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
@@ -145,6 +147,12 @@ const CONFIG_HELP = {
             <el-form-item label="处理记录保留天数">
               <el-input-number v-model="form.maxRecordAgeDays" :min="1" :max="3650" style="width: 100%" />
               <div class="form-hint">{{ CONFIG_HELP.maxRecordAgeDays }}</div>
+            </el-form-item>
+          </el-col>
+          <el-col :xs="24" :sm="6">
+            <el-form-item label="处理记录最大条数">
+              <el-input-number v-model="form.maxRecordRows" :min="100" :max="2000000" :step="1000" style="width: 100%" />
+              <div class="form-hint">{{ CONFIG_HELP.maxRecordRows }}</div>
             </el-form-item>
           </el-col>
         </el-row>

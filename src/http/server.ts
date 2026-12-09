@@ -22,10 +22,15 @@ import { serveStatic, staticContentType } from './static.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
 
 function requestOrigin(req: IncomingMessage, url: URL): string {
+  if (config.publicOrigin) return config.publicOrigin
   const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim()
   const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim()
+  const trusted = /(^|,)\s*(1|true|yes|always)\s*(,|$)/i.test(config.trustProxy)
   const protocol = forwardedProto || url.protocol.replace(/:$/, '')
   const host = forwardedHost || req.headers.host || `127.0.0.1:${config.port}`
+  if (!trusted && (forwardedProto || forwardedHost)) {
+    return `${url.protocol.replace(/:$/, '')}://${req.headers.host || `127.0.0.1:${config.port}`}`
+  }
   return `${protocol}://${host}`
 }
 
@@ -147,7 +152,7 @@ async function main() {
   setInterval(async () => {
     try {
       const runtimeConfig = await readRuntimeConfig()
-      pruneRecords(runtimeConfig.maxRecordAgeDays)
+      pruneRecords(runtimeConfig.maxRecordAgeDays, runtimeConfig.maxRecordRows)
       pruneUpdates(runtimeConfig.maxRecordAgeDays)
     } catch (error) {
       console.error('[records] 定期清理失败:', errorMessage(error))
@@ -155,16 +160,30 @@ async function main() {
   }, 86400000).unref?.()
   server.listen(config.port, config.host, () => {
     const hostText = config.host === '0.0.0.0' ? '0.0.0.0' : config.host
+    const listenOrigin = config.publicOrigin || `http://${hostText === '0.0.0.0' ? '127.0.0.1' : hostText}:${config.port}`
     console.log(`[server] lxgateway listening on http://${hostText}:${config.port}`)
-    if (sourceToken) console.log(`[server] 随机音源地址: http://127.0.0.1:${config.port}/${sourceToken}`)
-    console.log(`[server] 随机解析接口: http://127.0.0.1:${config.port}/${sourceToken}/api/resolve`)
-    console.log(`[server] 本机后台地址: http://127.0.0.1:${config.port}/admin`)
+    if (sourceToken) console.log(`[server] 随机音源地址: ${listenOrigin}/${sourceToken}`)
+    console.log(`[server] 随机解析接口: ${listenOrigin}/${sourceToken}/api/resolve`)
+    console.log(`[server] 本机后台地址: ${listenOrigin}/admin`)
     if (config.host === '0.0.0.0') console.log(`[server] 局域网后台地址: http://<局域网IP>:${config.port}/admin`)
+    if (config.publicOrigin) console.log(`[server] 对外地址已固定为 ${config.publicOrigin}（请确认反代已正确传递该地址）`)
   })
 }
 
+let shuttingDown = false
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => server.close(() => process.exit(0)))
+  process.on(signal, () => {
+    if (shuttingDown) return
+    shuttingDown = true
+    console.log(`[server] 收到 ${signal}，停止接收新连接并等待在途请求结束`)
+    const forceTimer = setTimeout(() => process.exit(0), 10000)
+    forceTimer.unref?.()
+    server.close(error => {
+      clearTimeout(forceTimer)
+      if (error) console.error('[server] 关闭服务失败:', error)
+      process.exit(0)
+    })
+  })
 }
 
 main().catch(error => {

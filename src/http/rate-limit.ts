@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http'
+import { config } from '../config/index.js'
 
 interface Bucket {
   count: number
@@ -7,9 +8,28 @@ interface Bucket {
 
 const buckets = new Map<string, Bucket>()
 
-/** 只使用直连地址，不信任可伪造的 X-Forwarded-For。 */
+function normalizeAddress(value: string): string {
+  return value.trim().replace(/^::ffff:/, '')
+}
+
+function trustedProxyEnabled(): boolean {
+  const raw = config.trustProxy.trim().toLowerCase()
+  if (!raw) return false
+  return raw === '1' || raw === 'true' || raw === 'yes' || raw === 'always'
+}
+
+/**
+ * 默认只使用直连地址；只有显式设置 TRUST_PROXY 后才读取 X-Forwarded-For。
+ * 多代理层级时取最左侧第 1 个不可信地址（由最外层代理写入）。
+ */
 export function clientAddress(req: IncomingMessage): string {
-  return String(req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '')
+  const direct = normalizeAddress(String(req.socket.remoteAddress ?? 'unknown'))
+  if (!trustedProxyEnabled()) return direct
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')
+    .map(normalizeAddress)
+    .filter(Boolean)
+  return forwarded[0] ?? direct
 }
 
 export function rateLimit(key: string, limit: number, windowMs: number): { allowed: boolean; retryAfter: number } {

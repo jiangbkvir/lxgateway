@@ -8,12 +8,12 @@ services:
     ports:
       - "9530:3000"
     environment:
-      TZ: Asia/Shanghai
+      # Dockerfile 已内置 TZ/PORT/DATA_DIR/MUSIC_SCRIPT_DIR，这里只保留需要覆盖的项。
+      # 必须监听 0.0.0.0，否则宿主机端口映射无法访问。
       HOST: 0.0.0.0
-      PORT: "3000"
-      DATA_DIR: /app/data
-      MUSIC_SCRIPT_DIR: /app/data/musicScript
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # 可选：GitHub 未认证请求每 IP 限流 60 次/小时，配置后可稳定同步
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       # 数据库、脚本快照、同步记录等全部落在 ./data
       - ./data:/app/data

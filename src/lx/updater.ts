@@ -217,10 +217,18 @@ async function downloadWithFailover(originalUrl: string, destination: string): P
 async function fetchLatestRelease(): Promise<{ release: GitHubRelease; asset: GitHubAsset }> {
   const runtimeConfig = await readRuntimeConfig()
   const apiUrl = normalizeGithubApiUrl(runtimeConfig.githubApiUrl || DEFAULT_GITHUB_API_URL)
+  const headers: Record<string, string> = {
+    'User-Agent': 'lxgateway/1.0',
+    Accept: 'application/vnd.github+json',
+  }
+  if (config.githubToken) headers.Authorization = `Bearer ${config.githubToken}`
   const response = await fetch(`${apiUrl.replace(/\/$/, '')}/releases/latest`, {
-    headers: { 'User-Agent': 'lxgateway/1.0', Accept: 'application/vnd.github+json' },
+    headers,
     signal: AbortSignal.timeout(30000),
   })
+  if (response.status === 403 && (!config.githubToken || response.headers.get('x-ratelimit-remaining') === '0')) {
+    throw new Error('GitHub API 失败：HTTP 403（出口 IP 触发限流，可配置 GITHUB_TOKEN 提升配额）')
+  }
   if (!response.ok) throw new Error(`GitHub API 失败：HTTP ${response.status}`)
   const release = await response.json() as GitHubRelease
   const asset = release.assets?.find(item => /\.zip$/i.test(item.name))

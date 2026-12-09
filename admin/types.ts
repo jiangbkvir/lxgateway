@@ -78,6 +78,7 @@ export interface RuntimeConfigPayload {
   hedgeDelayMs: number
   healthScoreHalfLifeHours: number
   maxRecordAgeDays: number
+  maxRecordRows: number
 }
 
 export interface ReleasePayload {

@@ -49,6 +49,7 @@ test('runtime configuration is persisted in database and returned through admin 
       hedgeDelayMs: 350,
       healthScoreHalfLifeHours: 72,
       maxRecordAgeDays: 30,
+      maxRecordRows: 50000,
     })
     const updatedResponse = await fetch(`${baseUrl}/api/admin/runtime`, {
       method: 'PUT',

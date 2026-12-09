@@ -41,11 +41,9 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u <你的GitHub用户名> --passwor
 mkdir -p data musicScript
 docker run -d --name lxgateway --restart unless-stopped \
   -p 9530:3000 \
-  -e TZ=Asia/Shanghai \
-  -e HOST=0.0.0.0 \
-  -e DATA_DIR=/app/data \
-  -e MUSIC_SCRIPT_DIR=/app/data/musicScript \
+  -e PUBLIC_ORIGIN=http://<主机IP>:9530 \
   -e ADMIN_PASSWORD=lxgateway \
+  -e GITHUB_TOKEN=${GITHUB_TOKEN:-} \
   -v "$PWD/data:/app/data" \
   -v "$PWD/musicScript:/app/data/musicScript" \
   ghcr.io/jiangbkvir/lxgateway:latest
@@ -74,12 +72,11 @@ services:
     ports:
       - "9530:3000"
     environment:
-      TZ: Asia/Shanghai
-      HOST: 0.0.0.0
-      PORT: "3000"
-      DATA_DIR: /app/data
-      MUSIC_SCRIPT_DIR: /app/data/musicScript
+      # Dockerfile 已内置 TZ/HOST/PORT/DATA_DIR/MUSIC_SCRIPT_DIR。
+      # 反代或局域网访问时建议填写对外可访问地址，用于生成客户端音源脚本。
+      PUBLIC_ORIGIN: http://<主机IP>:9530
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       # 数据库、脚本快照、同步记录等全部落在 ./data
       - ./data:/app/data
@@ -186,9 +183,12 @@ musicScript/
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `HOST` | `127.0.0.1` | 监听地址；局域网访问设为 `0.0.0.0` |
+| `HOST` | Docker: `0.0.0.0` / 本地: `127.0.0.1` | 监听地址；Docker 镜像已内置 `0.0.0.0` |
 | `PORT` | `3000` | 监听端口 |
+| `PUBLIC_ORIGIN` | 空 | 对外访问地址，如 `https://music.example.com`；设置后音源脚本固定使用该地址，推荐反代场景配置 |
+| `TRUST_PROXY` | 空 | 仅信任可信反代时设为 `true`；开启后限流读取 `X-Forwarded-For`，生成脚本读取 `X-Forwarded-Proto/Host` |
 | `ADMIN_PASSWORD` | `lxgateway` | 首次初始化管理员 `lxgateway` 的密码；已有管理员后不覆盖 |
+| `GITHUB_TOKEN` | 空 | 可选，GitHub 未认证请求每 IP 限流 60 次/小时，配置后同步更稳定 |
 | `DATA_DIR` | `./data` | 数据目录，Docker 中为 `/app/data` |
 | `MUSIC_SCRIPT_DIR` | `<DATA_DIR>/musicScript` | 下载音源脚本持久化目录 |
 | `INIT_TIMEOUT_MS` | `5000` | 音源脚本初始化超时 |

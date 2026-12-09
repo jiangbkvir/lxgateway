@@ -20,6 +20,7 @@ export interface RuntimeConfig {
   hedgeDelayMs: number
   healthScoreHalfLifeHours: number
   maxRecordAgeDays: number
+  maxRecordRows: number
 }
 
 export interface SourcePlatformInfo {

@@ -237,8 +237,11 @@ export function rankSources(
       if (left.eligible !== right.eligible) return left.eligible ? -1 : 1
       // 失败过的源仍保留为候选，但排到“最近成功”和“尚未尝试”的源之后，
       // 避免一个刚失败、只是历史分高的源继续霸占首位拖慢每次解析。
-      const risk = (item: RankedSource): number => item.consecutiveFailures > 0 ? 2 : item.successCount > 0 ? 0 : 1
+  const risk = (item: RankedSource): number => item.consecutiveFailures > 0 ? 2 : item.successCount > 0 ? 0 : 1
       if (risk(left) !== risk(right)) return risk(left) - risk(right)
+  // 同风险等级时，未经成功验证的新源排在历史成功源之后；避免一次探测失败就把新源压到最底。
+  if (left.successCount === 0 && right.successCount > 0) return 1
+  if (right.successCount === 0 && left.successCount > 0) return -1
       return right.score - left.score
     })
 

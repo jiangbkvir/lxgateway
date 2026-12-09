@@ -18,17 +18,17 @@
     "typecheck": "nuxt prepare && vue-tsc --noEmit"
   },
   "dependencies": {
-    "@element-plus/icons-vue": "^2.3.2",
-    "element-plus": "^2.14.9",
     "iconv-lite": "^0.6.3",
     "javascript-obfuscator": "^4.2.2",
     "tsx": "^4.23.15",
     "yauzl": "^3.2.0"
   },
   "devDependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "@element-plus/nuxt": "^1.2.1",
     "@types/node": "^26.6.11",
     "@types/yauzl": "^3.4.0",
+    "element-plus": "^2.14.9",
     "@vue/tsconfig": "^0.9.1",
     "nuxt": "^3.21.11",
     "typescript": "^6.0.3",

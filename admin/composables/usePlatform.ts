@@ -8,7 +8,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   qs: '汽水音乐',
   bili: '哔哩哔哩',
   ytb: 'YouTube',
-  sd: '汽水音乐',
+  sd: '汽水音乐（兼容）',
   joox: 'JOOX',
   local: '本地音乐',
 }

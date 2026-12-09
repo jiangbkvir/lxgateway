@@ -104,6 +104,7 @@ function defaultRuntimeSettings(): RuntimeConfig {
     hedgeDelayMs: runtimeDefaults.hedgeDelayMs,
     healthScoreHalfLifeHours: runtimeDefaults.healthScoreHalfLifeHours,
     maxRecordAgeDays: runtimeDefaults.maxRecordAgeDays,
+    maxRecordRows: runtimeDefaults.maxRecordRows,
   }
 }
 
@@ -125,6 +126,7 @@ export async function readRuntimeConfig(): Promise<RuntimeConfig> {
   if (result.hedgeDelayMs < 0) result.hedgeDelayMs = runtimeDefaults.hedgeDelayMs
   if (result.healthScoreHalfLifeHours < 1) result.healthScoreHalfLifeHours = runtimeDefaults.healthScoreHalfLifeHours
   if (result.maxRecordAgeDays < 1) result.maxRecordAgeDays = runtimeDefaults.maxRecordAgeDays
+  if (result.maxRecordRows < 1) result.maxRecordRows = runtimeDefaults.maxRecordRows
   return result
 }
 
