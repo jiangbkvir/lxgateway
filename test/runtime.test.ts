@@ -36,6 +36,7 @@ test('runtime configuration is persisted in database and returned through admin 
       syncIntervalHours: 6,
       syncOnStart: false,
       sourceOrigin: '',
+      obfuscateSource: false,
       githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
       githubToken: '',
       downloadProxyTemplate: DOWNLOAD_PROXY_PRESETS.join('\n'),
@@ -62,6 +63,8 @@ test('runtime configuration is persisted in database and returned through admin 
       body: JSON.stringify({
         syncIntervalHours: 8,
         syncOnStart: false,
+        sourceOrigin: 'https://configured.example.com:8888',
+        obfuscateSource: true,
         githubToken: 'github_pat_test_token',
         cacheTtlSeconds: 30,
         verifyPlayback: false,
@@ -82,6 +85,8 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.equal(updatedBody.code, 0)
     assert.equal(updatedBody.config.syncIntervalHours, 8)
     assert.equal(updatedBody.config.syncOnStart, false)
+    assert.equal(updatedBody.config.sourceOrigin, 'https://configured.example.com:8888')
+    assert.equal(updatedBody.config.obfuscateSource, true)
     assert.equal(updatedBody.config.githubApiUrl, 'https://api.github.com/repos/guoyue2010/lxmusic-', 'GitHub 地址不应被修改')
     assert.equal(updatedBody.config.githubToken, '********', 'GitHub Token 不应明文回显')
     assert.equal(updatedBody.config.verifyPlayback, false)

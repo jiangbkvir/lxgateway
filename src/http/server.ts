@@ -11,7 +11,8 @@ import {
   pruneRecords,
   pruneUpdates,
 } from '../store/index.js'
-import { buildObfuscatedProxyScript } from '../gateway/proxy-script.js'
+import { generateSourceScript } from '../gateway/source-script.js'
+import { requestOrigin } from './origin.js'
 import { resolveMusicUrl } from '../gateway/resolver.js'
 import { handleAdminApi } from './admin.js'
 import { getSyncStatus, startScheduler } from '../lx/updater.js'
@@ -19,7 +20,6 @@ import { handleMediaProxy } from '../gateway/media-proxy.js'
 import { asRecord, errorMessage, isPlatform, json, readBody } from './respond.js'
 import { serveStatic, staticContentType } from './static.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
-import { requestOrigin } from './origin.js'
 
 function safeStaticPath(root: string, relative: string): string | null {
   let decoded: string
@@ -47,8 +47,9 @@ const server = http.createServer(async (req, res) => {
     const isLegacyRoute = pathname === '/source.js' && state.legacySourceRoute
     const origin = await requestOrigin(req, url)
     if ((isTokenRoute || isLegacyRoute) && req.method === 'GET') {
-      const resolveUrl = `${origin}${tokenRoute}/api/resolve`
-      const script = buildObfuscatedProxyScript(origin, { resolveUrl })
+      const generated = await generateSourceScript(req, url)
+      if (!generated) return json(res, 404, { code: 1, message: '音源地址不存在' })
+      const script = generated.script
       res.writeHead(200, {
         'Content-Type': 'application/javascript; charset=utf-8',
         'Content-Length': Buffer.byteLength(script),

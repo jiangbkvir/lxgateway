@@ -7,6 +7,7 @@ export interface RuntimeConfig {
   syncIntervalHours: number
   syncOnStart: boolean
   sourceOrigin: string
+  obfuscateSource: boolean
   githubApiUrl: string
   githubToken: string
   downloadProxyTemplate: string

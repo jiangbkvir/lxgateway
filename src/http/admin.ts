@@ -34,6 +34,7 @@ import { publicRanking } from '../gateway/ranking.js'
 import { asRecord, errorMessage, isPlatform, json, readJson } from './respond.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
 import { requestOrigin } from './origin.js'
+import { generateSourceScript } from '../gateway/source-script.js'
 import type { JsonBody } from './respond.js'
 import type { Platform, RuntimeConfig, SessionInfo, SourceEntry, SourcePlatformInfo } from '../types.js'
 
@@ -230,6 +231,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         syncIntervalHours: runtimeConfig.syncIntervalHours,
         syncOnStart: runtimeConfig.syncOnStart,
         sourceOrigin: runtimeConfig.sourceOrigin,
+        obfuscateSource: runtimeConfig.obfuscateSource,
         githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
         githubToken: runtimeConfig.githubToken,
         downloadProxyTemplate: runtimeConfig.downloadProxyTemplate,
@@ -274,6 +276,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       'syncIntervalHours',
       'syncOnStart',
       'sourceOrigin',
+      'obfuscateSource',
       'githubToken',
       'downloadProxyTemplate',
       'cacheTtlSeconds',
@@ -294,7 +297,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     for (const key of allowedKeys) {
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
-      else if (key === 'verifyPlayback' || key === 'mediaProxy') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
+      else if (key === 'verifyPlayback' || key === 'mediaProxy' || key === 'obfuscateSource') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
       else if (key === 'sourceOrigin') {
         const value = String(body[key] ?? '').trim().replace(/\/+$/, '')
         if (!value) {
@@ -354,6 +357,20 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       draft.legacySourceRoute = false
     })
     return json(res, 200, { code: 0, route: `/${nextToken}`, resolveRoute: `/${nextToken}/api/resolve` })
+  }
+
+  if (pathname === '/api/admin/source-script' && req.method === 'GET') {
+    const generated = await generateSourceScript(req)
+    if (!generated) return json(res, 404, { code: 1, message: '音源地址不存在' })
+    const token = generated.route.slice(1)
+    res.writeHead(200, {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Content-Length': Buffer.byteLength(generated.script),
+      'Content-Disposition': `attachment; filename="lxgateway-${token}.js"`,
+      'Cache-Control': 'no-store',
+    })
+    res.end(generated.script)
+    return
   }
 
   if (pathname === '/api/admin/sources' && req.method === 'GET') {

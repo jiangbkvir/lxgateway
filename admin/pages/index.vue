@@ -26,6 +26,29 @@ const copyAddress = async () => {
   }
 }
 
+const downloadSourceScript = async () => {
+  if (!sourceAddress.value) return
+  try {
+    const response = await fetch('/api/admin/source-script')
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const blob = await response.blob()
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const matched = /filename="([^"]+)"/.exec(disposition)
+    const fileName = matched?.[1] ?? `${sourceAddress.value.split('/').filter(Boolean).pop() ?? 'source'}.js`
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('音源 JS 已下载')
+  } catch {
+    ElMessage.error('下载失败，请刷新后重试')
+  }
+}
+
 const rotate = async () => {
   try {
     await ElMessageBox.confirm(
@@ -77,6 +100,13 @@ const cacheEntries = computed(() => overview.value.cache?.entries ?? 0)
             @click="copyAddress"
           >
             复制
+          </el-button>
+          <el-button
+            size="small"
+            :disabled="!sourceAddress"
+            @click="downloadSourceScript"
+          >
+            下载音源js
           </el-button>
           <el-button
             size="small"

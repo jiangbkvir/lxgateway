@@ -62,6 +62,55 @@ test('gateway script and admin overview use the external origin with port', asyn
   }
 })
 
+test('source script honors obfuscation setting and admin download endpoint', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-source-script-'))
+  const port = 40400 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: 'test-password' },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const session = await login(baseUrl, 'test-password')
+    const headers = {
+      Cookie: session.cookie,
+      'X-CSRF-Token': session.csrf,
+      'Content-Type': 'application/json',
+    }
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(typeof token === 'string' && token)
+
+    const plainResponse = await fetch(`${baseUrl}/api/admin/source-script`, { headers })
+    assert.equal(plainResponse.status, 200)
+    assert.match(plainResponse.headers.get('Content-Disposition') ?? '', /attachment; filename="lxgateway-.+\.js"/)
+    const plainScript = await plainResponse.text()
+    assert.match(plainScript, /const GATEWAY_URL = "/)
+
+    const saveResponse = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ obfuscateSource: true }),
+    })
+    assert.equal(saveResponse.status, 200)
+
+    const obfuscatedResponse = await fetch(`${baseUrl}/api/admin/source-script`, { headers })
+    assert.equal(obfuscatedResponse.status, 200)
+    const obfuscatedScript = await obfuscatedResponse.text()
+    assert.match(obfuscatedScript, /@name LX 音源聚合网关/)
+    assert.doesNotMatch(obfuscatedScript, /const GATEWAY_URL = "/)
+    assert.match(obfuscatedScript, /function _0x/)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
 test('saved source origin is used for generated gateway urls and survives route rotation', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-source-origin-'))
   const port = 40400 + Math.floor(Math.random() * 300)
