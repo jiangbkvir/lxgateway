@@ -112,8 +112,7 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
     assert.match(sourceScript, /globalThis/)
-    assert.doesNotMatch(sourceScript, /\/api\/resolve/)
-    assert.equal(sourceScript.includes(String(token)), false)
+    assert.match(sourceScript, new RegExp(`${baseUrl.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}/${token}/api/resolve`))
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

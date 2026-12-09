@@ -1,6 +1,4 @@
 import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR } from '../config/index.js'
-import JavaScriptObfuscator from 'javascript-obfuscator'
-
 interface ProxyScriptOptions {
   resolveUrl?: string
 }
@@ -76,26 +74,7 @@ export function buildObfuscatedProxyScript(baseUrl: string, options: ProxyScript
   const cacheKey = `${origin}|${resolveUrl}`
   const cached = obfuscatedCache.get(cacheKey)
   if (cached) return cached
-
-  const code = `(function () {${buildBody(origin, { ...options, resolveUrl })}\n})()`
-  const obfuscated = JavaScriptObfuscator.obfuscate(code, {
-    compact: true,
-    target: 'browser',
-    identifierNamesGenerator: 'hexadecimal',
-    renameGlobals: false,
-    stringArray: true,
-    stringArrayThreshold: 0.8,
-    stringArrayEncoding: ['base64'],
-    stringArrayRotate: true,
-    stringArrayShuffle: true,
-    splitStrings: true,
-    splitStringsChunkLength: 8,
-    controlFlowFlattening: false,
-    deadCodeInjection: false,
-    selfDefending: false,
-    simplify: true,
-  }).getObfuscatedCode()
-  const result = `${buildHeader(origin)}${obfuscated}`
+  const result = buildProxyScript(origin, { ...options, resolveUrl })
   const oldest = obfuscatedCache.keys().next().value
   if (obfuscatedCache.size >= 8 && oldest !== undefined) obfuscatedCache.delete(oldest)
   obfuscatedCache.set(cacheKey, result)

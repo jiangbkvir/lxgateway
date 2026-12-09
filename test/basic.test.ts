@@ -88,7 +88,8 @@ test('proxy script declares fixed platforms and forwards resolve request', async
   assert.equal(result, 'https://example.com/ok.mp3')
   assert.equal(captured[0].url, 'http://localhost:3000/random-token/api/resolve')
   const obfuscated = buildObfuscatedProxyScript('http://localhost:3000', { resolveUrl: 'http://localhost:3000/random-token/api/resolve' })
-  assert.doesNotMatch(obfuscated, /\/api\/resolve/)
+  assert.match(obfuscated, /http:\/\/localhost:3000\/random-token\/api\/resolve/)
+  assert.match(obfuscated, /const GATEWAY_URL = "http:\/\/localhost:3000\/random-token\/api\/resolve"/)
   assert.match(obfuscated, /EVENT_NAMES|globalThis/)
 })
 
