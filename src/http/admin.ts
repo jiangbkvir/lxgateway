@@ -6,9 +6,11 @@ import {
   config,
   paths,
   standardQualitys,
+  PROJECT_AUTHOR,
   DEFAULT_GITHUB_API_URL,
   DOWNLOAD_PROXY_PRESETS,
   normalizeGithubApiUrl,
+  runtimeDefaults,
 } from '../config/index.js'
 import {
   readState,
@@ -23,11 +25,13 @@ import {
   listUpdates,
   pruneUpdates,
 } from '../store/index.js'
-import { getSyncStatus, syncRelease } from '../lx/updater.js'
+import { getSyncStatus, rescheduleSync, syncRelease } from '../lx/updater.js'
 import { getCacheStats, testSource, invalidateCache } from '../gateway/resolver.js'
+import { invalidateScriptCache } from '../gateway/script-cache.js'
 import { inspectScript } from '../lx/runtime.js'
 import { publicRanking } from '../gateway/ranking.js'
 import { asRecord, errorMessage, isPlatform, json, readJson } from './respond.js'
+import { clientAddress, rateLimit } from './rate-limit.js'
 import type { JsonBody } from './respond.js'
 import type { Platform, RuntimeConfig, SessionInfo, SourceEntry, SourcePlatformInfo } from '../types.js'
 
@@ -40,11 +44,17 @@ const parseCookies = (header: string | undefined): Record<string, string> => Obj
   return index < 0 ? [] : [part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1).trim())]
 }).filter(pair => pair.length === 2)) as Record<string, string>
 
-const cookie = (name: string, value: string, options: { httpOnly?: boolean; maxAge?: number } = {}): string => {
+const cookie = (name: string, value: string, options: { httpOnly?: boolean; maxAge?: number; secure?: boolean } = {}): string => {
   const attrs = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'SameSite=Lax']
   if (options.httpOnly) attrs.push('HttpOnly')
-  if (options.maxAge) attrs.push(`Max-Age=${Math.floor(options.maxAge / 1000)}`)
+  if (options.secure) attrs.push('Secure')
+  if (options.maxAge !== undefined) attrs.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge / 1000))}`)
   return attrs.join('; ')
+}
+
+const isSecureRequest = (req: IncomingMessage): boolean => {
+  if ((req.socket as typeof req.socket & { encrypted?: boolean }).encrypted) return true
+  return String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase() === 'https'
 }
 
 interface AdminAuth {
@@ -87,7 +97,7 @@ function publicSource(source: SourceEntry) {
     scriptKey: source.key ?? '',
     name: source.name,
     version: source.version,
-    author: source.author,
+    author: PROJECT_AUTHOR,
     description: source.description,
     homepage: source.homepage,
     category: source.category,
@@ -96,7 +106,7 @@ function publicSource(source: SourceEntry) {
     fileName: source.fileName,
     enabled: source.enabled,
     platforms: source.platforms,
-    custom: source.category === '自定义',
+    custom: source.type === 'custom' || source.category === '自定义',
   }
 }
 
@@ -105,13 +115,19 @@ function normalizeCustomPlatforms(platforms: unknown): Partial<Record<Platform, 
   for (const [platform, rawInfo] of Object.entries(asRecord(platforms))) {
     if (!isPlatform(platform) || platform === 'local') continue
     const info = asRecord(rawInfo)
-    const rawQualitys = Array.isArray(info.qualitys) ? info.qualitys.map(String) : standardQualitys
-    const qualitys = rawQualitys.filter((q: string) => (standardQualitys as readonly string[]).includes(q))
+    const actions = Array.isArray(info.actions)
+      ? [...new Set(info.actions.map(String).filter(Boolean))]
+      : []
+    // 只聚合支持播放地址的脚本；脚本声明了 actions 但不含 musicUrl 时跳过该平台。
+    if (actions.length && !actions.includes('musicUrl')) continue
+    const rawQualitys = Array.isArray(info.qualitys) ? info.qualitys.map(String).map(q => q.trim()).filter(Boolean) : []
+    // 保留脚本声明的非标准音质（192k/hires 等），只做去重和数量限制。
+    const qualitys = [...new Set(rawQualitys)].slice(0, 20)
     result[platform] = {
       name: String(info.name ?? platform).slice(0, 80),
       type: 'music',
-      actions: ['musicUrl'],
-      qualitys: qualitys.length ? qualitys : ['128k'],
+      actions: actions.length ? actions : ['musicUrl'],
+      qualitys: qualitys.length ? qualitys : [...standardQualitys],
     }
   }
   return result
@@ -125,6 +141,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   const state = await readState()
 
   if (pathname === '/api/admin/login' && req.method === 'POST') {
+    const limited = rateLimit(`login:${clientAddress(req)}`, 10, 5 * 60_000)
+    if (!limited.allowed) {
+      return json(res, 429, { code: 1, message: '登录尝试过于频繁，请稍后再试' }, {
+        'Retry-After': String(limited.retryAfter),
+      })
+    }
     let body
     try { body = await readJson(req) } catch { return json(res, 400, { code: 1, message: '请求格式错误' }) }
     if (!state.admin?.passwordHash || String(body.username ?? '') !== state.admin.username || !await verifyPassword(String(body.password ?? ''), state.admin.passwordHash)) {
@@ -138,10 +160,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       }
       draft.sessions[token] = { csrf, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + SESSION_TTL).toISOString() }
     })
+    const secure = isSecureRequest(req)
     return json(res, 200, { code: 0, csrf }, {
       'Set-Cookie': [
-        cookie(SESSION_COOKIE, token, { httpOnly: true, maxAge: SESSION_TTL }),
-        cookie(CSRF_COOKIE, csrf, { maxAge: SESSION_TTL }),
+        cookie(SESSION_COOKIE, token, { httpOnly: true, maxAge: SESSION_TTL, secure }),
+        cookie(CSRF_COOKIE, csrf, { maxAge: SESSION_TTL, secure }),
       ],
     })
   }
@@ -163,10 +186,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         delete draft.sessions[auth.token]
       })
     }
+    const secure = isSecureRequest(req)
     return json(res, 200, { code: 0 }, {
       'Set-Cookie': [
-        cookie(SESSION_COOKIE, '', { maxAge: 0 }),
-        cookie(CSRF_COOKIE, '', { maxAge: 0 }),
+        cookie(SESSION_COOKIE, '', { maxAge: 0, secure }),
+        cookie(CSRF_COOKIE, '', { maxAge: 0, secure }),
       ],
     })
   }
@@ -176,7 +200,6 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/overview' && req.method === 'GET') {
     const runtimeConfig = await readRuntimeConfig()
-    Object.assign(config, runtimeConfig)
     return json(res, 200, {
       code: 0,
       release: state.release,
@@ -187,6 +210,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         const status = getSyncStatus()
         return {
           ...status,
+          running: Boolean(status.syncing),
           lastSync: state.release?.syncedAt ?? status.lastSync,
           lastCheck: state.release?.checkedAt ?? status.lastCheck,
           lastSuccessSync: state.release?.syncedAt ?? null,
@@ -223,6 +247,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       code: 0,
       config: { ...runtimeConfig, githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl) },
       downloadProxyPresets: DOWNLOAD_PROXY_PRESETS,
+      defaults: runtimeDefaults,
       githubApiUrlReadOnly: true,
     })
   }
@@ -271,7 +296,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       await updateRuntimeConfig(draft => {
         Object.assign(draft, updates as Partial<RuntimeConfig>)
       })
-      Object.assign(config, updates as Partial<RuntimeConfig>)
+      if (updates.syncIntervalHours !== undefined) await rescheduleSync()
     }
     const nextConfig = await readRuntimeConfig()
     return json(res, 200, {
@@ -350,13 +375,16 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       return json(res, 400, { code: 1, message: '脚本初始化失败：' + errorMessage(error) })
     }
     const platforms = normalizeCustomPlatforms(inspected.platforms)
-    if (!Object.keys(platforms).length) return json(res, 400, { code: 1, message: '脚本未声明可用平台' })
+    if (!Object.keys(platforms).length) return json(res, 400, { code: 1, message: '脚本未声明可播放的平台' })
     const fileName = sanitizeFileName(body.fileName ?? inspected.name ?? 'custom.js')
     const customKey = `${crypto.randomBytes(8).toString('hex')}-${fileName}`
+    const entryKey = `自定义/${fileName}/${inspected.name ?? fileName}`
+    const previous = state.sources.find(item => keyOf(item) === entryKey && (item.type === 'custom' || item.category === '自定义'))
+    const oldCustomKey = previous?.customKey
     await fsp.mkdir(paths.custom, { recursive: true })
     await fsp.writeFile(path.join(paths.custom, customKey), code, { mode: 0o600 })
     const entry: SourceEntry = {
-      key: `自定义/${fileName}/${inspected.name ?? fileName}`,
+      key: entryKey,
       fileName,
       category: '自定义',
       type: 'custom' as const,
@@ -377,6 +405,10 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         draft.sources.unshift(entry)
       })
       invalidateCache()
+      invalidateScriptCache()
+      if (oldCustomKey && oldCustomKey !== customKey) {
+        await fsp.rm(path.join(paths.custom, oldCustomKey), { force: true }).catch(() => {})
+      }
       return json(res, 200, { code: 0, source: publicSource(entry) })
     } catch (error) {
       await fsp.rm(path.join(paths.custom, customKey), { force: true }).catch(() => {})
@@ -391,10 +423,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     if (!target) return json(res, 404, { code: 1, message: '自定义音源不存在' })
     await updateState(draft => {
       draft.sources = draft.sources.filter(item => keyOf(item) !== String(body.key ?? '') && item.sourceKey !== String(body.key ?? ''))
-      delete draft.health[keyOf(target)]
+      delete draft.health[target.sourceKey ?? keyOf(target)]
     })
     if (target.customKey) await fsp.rm(path.join(paths.custom, target.customKey), { force: true }).catch(() => {})
     invalidateCache()
+    invalidateScriptCache()
     return json(res, 200, { code: 0 })
   }
 
@@ -427,14 +460,17 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/records/prune' && req.method === 'POST') {
     const runtimeConfig = await readRuntimeConfig()
-    pruneRecords(runtimeConfig.maxRecordAgeDays, 1)
-    pruneUpdates(runtimeConfig.maxRecordAgeDays, 1)
+    // keep=0 表示只按时间清理，不能因为“保留最新 N 条”把未过期记录一起删掉。
+    pruneRecords(runtimeConfig.maxRecordAgeDays, 0)
+    pruneUpdates(runtimeConfig.maxRecordAgeDays, 0)
     return json(res, 200, { code: 0 })
   }
 
   if (pathname === '/api/admin/sync' && req.method === 'POST') {
     try {
-      return json(res, 200, { code: 0, result: await syncRelease({ force: true }) })
+      const result = await syncRelease({ force: true })
+      await rescheduleSync()
+      return json(res, 200, { code: 0, result })
     } catch (error) {
       return json(res, 500, { code: 1, message: errorMessage(error) })
     }

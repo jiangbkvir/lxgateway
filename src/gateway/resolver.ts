@@ -43,12 +43,14 @@ interface ResolveContext {
   controller: AbortController
   runtime: RuntimeConfig
   firstAvgMs?: number
+  firstFailures?: number
+  firstSuccessCount?: number
+  firstFailCount?: number
 }
 
 type RaceContext = Omit<ResolveContext, 'controller'>
 
 type FirstPhase = { phase: 'settled'; value: CandidateOutcome } | { phase: 'hold' }
-type RaceSettled = { timeout: true } | { index: number; value: CandidateOutcome | null }
 
 interface RaceResult {
   winner: CandidateSuccess | null
@@ -243,6 +245,8 @@ async function resolveCandidate(candidate: SourceEntry, context: ResolveContext)
         timeoutMs: Number(runtime.verifyTimeoutMs ?? config.verifyTimeoutMs),
         signal: controller.signal,
         platform,
+        // 新解析结果必须真实探测，不能复用其他请求留下的“曾经可用”缓存。
+        fresh: true,
       })
       playUrl = verified.url
     }
@@ -305,25 +309,39 @@ async function raceWithHedge(candidates: SourceEntry[], context: RaceContext, ru
 
   const timeoutMs = Math.max(1000, Number(runtime.requestTimeoutMs ?? config.requestTimeoutMs))
   const historicalAvgMs = Math.max(0, Number(context.firstAvgMs ?? 0))
+  const firstFailures = Math.max(0, Number(context.firstFailures ?? 0))
+  const firstSuccessCount = Math.max(0, Number(context.firstSuccessCount ?? 0))
+  const firstFailCount = Math.max(0, Number(context.firstFailCount ?? 0))
+  // 刚失败过或历史成功率很差的源不再享受独占窗口，直接让救场候选并行启动。
+  const weakFirst = firstFailures > 0 || (firstFailCount > 0 && firstFailCount >= firstSuccessCount)
   // 历史最快的源通常 1~3 秒内返回；给它约 2.5 倍历史耗时的独占窗口，
   // 超过就立即让其余候选并行救场，避免每次失败都硬等 4 秒。
-  const holdMs = historicalAvgMs > 0
-    ? Math.max(600, Math.min(4000, Math.round(historicalAvgMs * 2.5)))
-    : Math.max(500, Math.min(4000, Math.round(timeoutMs * 0.3)))
+  const holdMs = weakFirst
+    ? 150
+    : historicalAvgMs > 0
+      ? Math.max(600, Math.min(4000, Math.round(historicalAvgMs * 2.5)))
+      : Math.max(800, Math.min(1500, Math.round(timeoutMs * 0.2)))
   const budgetMs = Math.max(holdMs, Number(runtime.resolveBudgetMs ?? config.resolveBudgetMs ?? 22000))
   const hedgeDelayMs = Math.max(0, Math.min(2000, Number(runtime.hedgeDelayMs ?? config.hedgeDelayMs)))
   const deadline = Date.now() + budgetMs
   const attempts = new Map<number, ResolveAttempt>()
+  const activeControllers = new Set<AbortController>()
   let winner: CandidateSuccess | null = null
 
   const runOne = async (controller: AbortController, index: number, candidate: SourceEntry): Promise<CandidateOutcome> => {
-    const outcome = await resolveCandidate(candidate, { ...context, controller })
-    if (outcome?.ok && outcome.success && !winner) {
-      winner = outcome.success
-      controller.abort()
+    activeControllers.add(controller)
+    try {
+      const outcome = await resolveCandidate(candidate, { ...context, controller })
+      if (outcome?.ok && outcome.success && !winner) {
+        winner = outcome.success
+        // 一旦有候选成功，立即取消其他仍在等待的候选，避免它们在后台继续跑满超时。
+        for (const active of activeControllers) active.abort()
+      }
+      if (outcome?.attempt) attempts.set(index, outcome.attempt)
+      return outcome
+    } finally {
+      activeControllers.delete(controller)
     }
-    if (outcome?.attempt) attempts.set(index, outcome.attempt)
-    return outcome
   }
 
   // 阶段一：第一名独占一个“耐心窗口”，历史最快/最可靠的源通常在这里直接命中，
@@ -340,53 +358,39 @@ async function raceWithHedge(candidates: SourceEntry[], context: RaceContext, ru
   }
   if (winner) return finalizeRace(attempts, winner)
 
-  // 阶段二：第一名已失败或超时，立即并行救场所有剩余候选，谁的验证先通过就用谁。
+  // 阶段二：使用有界 worker 池。maxParallelCandidates 表示包含首个候选在内
+  // 最多同时运行的候选数；超过上限的候选会排队，前一个结束后再补位。
   const rescueController = new AbortController()
   const remaining = candidates.slice(1)
-  const poolSize = Math.min(remaining.length, 20)
-  const entries: Array<{ index: number; task: Promise<CandidateOutcome | null> }> = []
-  for (let i = 0; i < poolSize; i++) {
-    const task = (async () => {
-      if (i > 0 && hedgeDelayMs > 0) {
-        await new Promise(resolve => setTimeout(resolve, Math.min(i * hedgeDelayMs, 4000)))
-      }
-      if (winner || rescueController.signal.aborted) return null
-      return runOne(rescueController, i + 1, remaining[i])
-    })().catch(() => null)
-    entries.push({ index: i + 1, task })
-  }
-  let waiting = [...entries]
-  let exhausted = false
-  while (waiting.length && !winner) {
-    const remainingMs = deadline - Date.now()
-    if (remainingMs <= 0) {
-      rescueController.abort()
-      exhausted = true
-      break
+  // 阶段一结束后首个候选已退出，因此阶段二最多同时运行 parallelBase 个救场候选。
+  const rescueLimit = Math.max(1, parallelBase)
+  let nextIndex = 0
+  const deadlineTimer = setTimeout(
+    () => rescueController.abort(),
+    Math.max(0, deadline - Date.now()),
+  )
+  deadlineTimer.unref?.()
+
+  const worker = async (slot: number): Promise<void> => {
+    if (slot > 0 && hedgeDelayMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(slot * hedgeDelayMs, 4000)))
     }
-    const settled = await Promise.race<RaceSettled>(
-      [
-        ...waiting.map(item => item.task.then(value => ({ index: item.index, value }))),
-        new Promise<RaceSettled>(resolve => setTimeout(() => resolve({ timeout: true }), remainingMs)),
-      ],
+    while (!winner && !rescueController.signal.aborted) {
+      const index = nextIndex++
+      if (index >= remaining.length) return
+      await runOne(rescueController, index + 1, remaining[index])
+    }
+  }
+
+  const workerCount = Math.min(rescueLimit, remaining.length)
+  try {
+    await Promise.allSettled(
+      Array.from({ length: workerCount }, (_, index) => worker(index)),
     )
-    if ('timeout' in settled) {
-      rescueController.abort()
-      exhausted = true
-      break
-    }
-    const position = waiting.findIndex(item => item.index === settled.index)
-    if (position >= 0) waiting.splice(position, 1)
-    if (settled.value?.ok && settled.value.success) {
-      winner = settled.value.success
-      rescueController.abort()
-    }
+  } finally {
+    clearTimeout(deadlineTimer)
+    rescueController.abort()
   }
-  if (winner || exhausted) {
-    // 已经拿到可播放地址或到达总预算，立即返回，不再等待仍在退避/超时的候选。
-    return finalizeRace(attempts, winner)
-  }
-  await Promise.allSettled(entries.map(item => item.task))
   return finalizeRace(attempts, winner)
 }
 
@@ -576,12 +580,32 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
   }
   const allCandidates = [...candidates]
   if (!forceSourceKey) {
-    candidates = rankSources({ ...state, sources: candidates }, source, quality, runtime, { includeUnavailable: false })
-      .map(item => item.source)
+    const ranked = rankSources({ ...state, sources: candidates }, source, quality, runtime)
+    const eligible = ranked.filter(item => item.eligible)
+    if (eligible.length) {
+      candidates = eligible.map(item => item.source)
+    } else {
+      // 所有源都处于冷却时，如果直接返回失败，会让平台在整个冷却窗口内完全不可用。
+      // 这里只挑一个评分最高的冷却源做一次探测；成功会立即解除冷却，失败也不会拖长本次请求。
+      candidates = ranked
+        .filter(item => item.enabled && (item.skipReason === 'cooldown' || item.skipReason === 'quality'))
+        .slice(0, 1)
+        .map(item => item.source)
+    }
   }
 
   const firstHealth = candidates[0] ? state.health?.[sourceKey(candidates[0])]?.[source] : null
-  const context = { platform: source, action, info, quality, runtime, firstAvgMs: Number(firstHealth?.avgMs ?? 0) }
+  const context = {
+    platform: source,
+    action,
+    info,
+    quality,
+    runtime,
+    firstAvgMs: Number(firstHealth?.avgMs ?? 0),
+    firstFailures: Number(firstHealth?.failures ?? 0),
+    firstSuccessCount: Number(firstHealth?.successCount ?? 0),
+    firstFailCount: Number(firstHealth?.failCount ?? 0),
+  }
   const shouldRace = !forceSourceKey && runtime.maxParallelCandidates > 1
   const resolved = shouldRace
     ? await raceWithHedge(candidates, context, runtime)

@@ -152,23 +152,67 @@ function createRequestGroup() {
 }
 
 function createCrypto() {
+  const toBuffer = (value: string | Buffer | Uint8Array | null | undefined): Buffer => {
+    if (Buffer.isBuffer(value)) return value
+    if (value instanceof Uint8Array) return Buffer.from(value)
+    return Buffer.from(String(value ?? ''), 'utf8')
+  }
+  const fitLength = (value: Buffer, length: number): Buffer => {
+    if (value.length === length) return value
+    if (value.length > length) return value.subarray(0, length)
+    return Buffer.concat([value, Buffer.alloc(length - value.length)])
+  }
+  const parseAesMode = (mode: unknown, keyLength: number): { bits: 128 | 192 | 256; mode: string } => {
+    const raw = String(mode ?? '').trim().toLowerCase()
+    const matched = /(?:aes[-_]?)?(128|192|256)[-_]?(cbc|ecb|ctr|ofb|cfb)/.exec(raw)
+    const modeName = matched?.[2] ?? (/ecb/.test(raw) ? 'ecb' : /ctr/.test(raw) ? 'ctr' : /ofb/.test(raw) ? 'ofb' : /cfb/.test(raw) ? 'cfb' : 'cbc')
+    const bits = matched?.[1]
+      ? Number(matched[1]) as 128 | 192 | 256
+      : keyLength >= 32 ? 256 : keyLength >= 24 ? 192 : 128
+    return { bits, mode: modeName }
+  }
   return {
     md5: (value: string | Buffer): string => crypto.createHash('md5').update(value).digest('hex'),
     randomBytes: (size: number): string => crypto.randomBytes(size).toString('hex'),
     sha256: (value: string | Buffer): string => crypto.createHash('sha256').update(value).digest('hex'),
-    aesEncrypt: async (buffer: string | Buffer, mode: string, key: string, iv?: string): Promise<Buffer> => {
-      const algorithm = mode?.toLowerCase().replace(/-/g, '') === 'cbc' ? 'aes-256-cbc' : 'aes-256-ecb'
-      const cipher = crypto.createCipheriv(
-        algorithm,
-        Buffer.from(String(key).padEnd(32).slice(0, 32)),
-        iv ? Buffer.from(String(iv).padEnd(16).slice(0, 16)) : null,
-      )
-      return Buffer.concat([cipher.update(Buffer.from(buffer)), cipher.final()])
+    // LX 音源脚本按同步函数调用它（例如 buf2hex(aesEncrypt(...))），不能返回 Promise。
+    aesEncrypt: (buffer: string | Buffer, mode: string, key: string | Buffer, iv?: string | Buffer): Buffer => {
+      const keyBuffer = toBuffer(key)
+      const parsed = parseAesMode(mode, keyBuffer.length)
+      const algorithm = `aes-${parsed.bits}-${parsed.mode}`
+      const keyBufferFinal = fitLength(keyBuffer, parsed.bits / 8)
+      const ivBuffer = toBuffer(iv)
+      const ivFinal = parsed.mode === 'ecb' ? null : fitLength(ivBuffer, 16)
+      const cipher = crypto.createCipheriv(algorithm, keyBufferFinal, ivFinal)
+      return Buffer.concat([cipher.update(toBuffer(buffer)), cipher.final()])
     },
-    rsaEncrypt: (buffer: string | Buffer, key: string): Buffer => crypto.publicEncrypt({
-      key: Buffer.from(String(key), 'base64').toString('utf8') || String(key),
-      padding: crypto.constants.RSA_PKCS1_PADDING,
-    }, Buffer.from(buffer)),
+    rsaEncrypt: (buffer: string | Buffer, key: string): Buffer => {
+      const raw = String(key ?? '').trim()
+      let pem = /-----BEGIN/.test(raw) ? raw : ''
+      if (!pem && raw) {
+        const decoded = Buffer.from(raw, 'base64')
+        const asText = decoded.toString('utf8')
+        if (/-----BEGIN/.test(asText)) pem = asText
+        else if (decoded.length && decoded.length % 2 === 0 && decoded[0] === 0x30) {
+          try {
+            return crypto.publicEncrypt({
+              key: decoded,
+              format: 'der',
+              type: 'spki',
+              padding: crypto.constants.RSA_PKCS1_PADDING,
+            }, toBuffer(buffer))
+          } catch {}
+        }
+      }
+      if (!pem) {
+        const body = raw.replace(/\s+/g, '').replace(/(.{64})/g, '$1\n').replace(/\n$/, '')
+        pem = `-----BEGIN PUBLIC KEY-----\n${body}\n-----END PUBLIC KEY-----`
+      }
+      return crypto.publicEncrypt({
+        key: pem,
+        padding: crypto.constants.RSA_PKCS1_PADDING,
+      }, toBuffer(buffer))
+    },
   }
 }
 
@@ -289,32 +333,36 @@ export async function inspectScript(code: string, meta: ScriptMeta = {}, options
     author: meta.author ?? '',
     homepage: meta.homepage ?? '',
   })
-  const compiled = getCompiledScript(code, meta.file ?? 'source.js')
-  await withTimeout(Promise.resolve().then(() => compiled.runInNewContext(context.sandbox, {
-    timeout: config.initTimeoutMs,
-    displayErrors: false,
-  })), config.initTimeoutMs + 500, 'script init')
-  const payload = await context.waitForInited(options.waitTimeoutMs ?? config.initTimeoutMs)
-  if (!payload?.sources) throw new Error('script did not emit inited event')
-  const platforms: Partial<Record<Platform, SourcePlatformInfo>> = {}
-  for (const [platform, info] of Object.entries(payload.sources)) {
-    const platformInfo = info as { name?: unknown; actions?: unknown; qualitys?: unknown }
-    platforms[platform as Platform] = {
-      name: String(platformInfo.name ?? platform),
-      actions: Array.isArray(platformInfo.actions) ? platformInfo.actions.filter((action): action is string => Boolean(action)) : [],
-      qualitys: Array.isArray(platformInfo.qualitys) ? platformInfo.qualitys.filter((quality): quality is string => Boolean(quality)) : [],
+  try {
+    const compiled = getCompiledScript(code, meta.file ?? 'source.js')
+    await withTimeout(Promise.resolve().then(() => compiled.runInNewContext(context.sandbox, {
+      timeout: config.initTimeoutMs,
+      displayErrors: false,
+    })), config.initTimeoutMs + 500, 'script init')
+    const payload = await context.waitForInited(options.waitTimeoutMs ?? config.initTimeoutMs)
+    if (!payload?.sources) throw new Error('script did not emit inited event')
+    const platforms: Partial<Record<Platform, SourcePlatformInfo>> = {}
+    for (const [platform, info] of Object.entries(payload.sources)) {
+      const platformInfo = info as { name?: unknown; actions?: unknown; qualitys?: unknown }
+      platforms[platform as Platform] = {
+        name: String(platformInfo.name ?? platform),
+        actions: Array.isArray(platformInfo.actions) ? platformInfo.actions.filter((action): action is string => Boolean(action)) : [],
+        qualitys: Array.isArray(platformInfo.qualitys) ? platformInfo.qualitys.filter((quality): quality is string => Boolean(quality)) : [],
+      }
     }
-  }
-  const headers = parseHeadersAndInfo(code)
-  return {
-    ...headers,
-    name: headers.name ?? meta.name,
-    description: headers.description ?? meta.description,
-    version: headers.version ?? meta.version,
-    author: headers.author ?? meta.author,
-    homepage: headers.homepage ?? meta.homepage,
-    platforms,
-    updateAlert: context.getUpdateAlert(),
+    const headers = parseHeadersAndInfo(code)
+    return {
+      ...headers,
+      name: headers.name ?? meta.name,
+      description: headers.description ?? meta.description,
+      version: headers.version ?? meta.version,
+      author: headers.author ?? meta.author,
+      homepage: headers.homepage ?? meta.homepage,
+      platforms,
+      updateAlert: context.getUpdateAlert(),
+    }
+  } finally {
+    context.abortRequests()
   }
 }
 
@@ -347,7 +395,9 @@ export async function callScript({
       timeout: config.initTimeoutMs,
       displayErrors: false,
     })), config.initTimeoutMs + 500, 'script init')
-    await context.waitForInited(Math.min(1500, config.initTimeoutMs))
+    // 很多音源在初始化阶段要拉取远程配置；1.5 秒经常不够，会把可用音源误判为未注册。
+    // 初始化超时本身仍由 requestTimeoutMs 兜底，这里最多等待 5 秒。
+    await context.waitForInited(Math.min(5000, config.initTimeoutMs))
     if (signal?.aborted) throw signal.reason ?? new Error('source resolve aborted')
     const handler = context.getRequestHandler()
     if (typeof handler !== 'function') throw new Error('request handler not registered')
@@ -358,6 +408,7 @@ export async function callScript({
     const result = abortPromise ? await Promise.race([task, abortPromise]) : await task
     return { result, updateAlert: context.getUpdateAlert(), abort: () => context.abortRequests() }
   } finally {
+    context.abortRequests()
     if (signal) signal.removeEventListener('abort', onAbort)
   }
 }

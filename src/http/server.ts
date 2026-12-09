@@ -1,4 +1,5 @@
 import http from 'node:http'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import type { IncomingMessage } from 'node:http'
 import { config } from '../config/index.js'
@@ -19,6 +20,7 @@ import { getSyncStatus, startScheduler } from '../lx/updater.js'
 import { handleMediaProxy } from '../gateway/media-proxy.js'
 import { asRecord, errorMessage, isPlatform, json, readBody } from './respond.js'
 import { serveStatic, staticContentType } from './static.js'
+import { clientAddress, rateLimit } from './rate-limit.js'
 
 function requestOrigin(req: IncomingMessage, url: URL): string {
   const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim()
@@ -26,6 +28,19 @@ function requestOrigin(req: IncomingMessage, url: URL): string {
   const protocol = forwardedProto || url.protocol.replace(/:$/, '')
   const host = forwardedHost || req.headers.host || `127.0.0.1:${config.port}`
   return `${protocol}://${host}`
+}
+
+function safeStaticPath(root: string, relative: string): string | null {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(relative)
+  } catch {
+    return null
+  }
+  const base = path.resolve(root)
+  const target = path.resolve(base, decoded)
+  if (target !== base && !target.startsWith(`${base}${path.sep}`)) return null
+  return target
 }
 
 const server = http.createServer(async (req, res) => {
@@ -60,6 +75,12 @@ const server = http.createServer(async (req, res) => {
     const isResolveRoute = (tokenResolveRoute && pathname === tokenResolveRoute) ||
       (state.legacySourceRoute && pathname === '/api/resolve')
     if (isResolveRoute && req.method === 'POST') {
+      const limited = rateLimit(`resolve:${clientAddress(req)}`, 240, 60_000)
+      if (!limited.allowed) {
+        return json(res, 429, { code: 1, message: '请求过于频繁，请稍后再试' }, {
+          'Retry-After': String(limited.retryAfter),
+        })
+      }
       const body = asRecord(JSON.parse(await readBody(req)))
       if (!isPlatform(body.source) || body.source === 'local' || body.action !== 'musicUrl') {
         return json(res, 400, { code: 1, message: '不支持的请求' })
@@ -81,7 +102,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname.startsWith('/admin/')) {
       const relative = pathname === '/admin/' ? 'index.html' : pathname.slice('/admin/'.length)
-      const file = path.join(config.publicDir, 'admin-ui', relative)
+      const file = safeStaticPath(path.join(config.publicDir, 'admin-ui'), relative)
+      if (!file) return json(res, 404, { code: 1, message: 'Not Found' })
       if (path.extname(file)) return serveStatic(res, file, staticContentType(file))
       return serveStatic(res, path.join(config.publicDir, 'admin-ui', 'index.html'), 'text/html; charset=utf-8')
     }
@@ -92,8 +114,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/') return serveStatic(res, path.join(config.publicDir, 'index.html'), 'text/html; charset=utf-8')
     if (pathname.startsWith('/web/')) {
-      const relative = path.normalize(pathname.slice(5)).replace(/^(\.\.[/\\])+/, '')
-      return serveStatic(res, path.join(config.publicDir, relative), staticContentType(pathname))
+      const file = safeStaticPath(config.publicDir, pathname.slice(5))
+      if (!file) return json(res, 404, { code: 1, message: 'Not Found' })
+      return serveStatic(res, file, staticContentType(pathname))
     }
 
     return json(res, 404, { code: 1, message: 'Not Found' })
@@ -109,9 +132,17 @@ server.headersTimeout = 125000
 async function main() {
   resetStateCache()
   await initialize()
-  const created = await ensureAdmin(config.adminPassword)
-  if (created) console.log('[auth] 已创建管理员 admin，请登录后尽快修改密码')
-  else if (!config.adminPassword) console.warn('[auth] 未设置 ADMIN_PASSWORD，且管理员已存在')
+  const initialPassword = config.adminPassword || crypto.randomBytes(12).toString('base64url')
+  const created = await ensureAdmin(initialPassword)
+  if (created && config.adminPassword) {
+    console.log('[auth] 已使用 ADMIN_PASSWORD 创建管理员 admin，请登录后尽快修改密码')
+  } else if (created) {
+    console.log(`[auth] 未设置 ADMIN_PASSWORD，已生成临时管理员密码：${initialPassword}`)
+    console.log('[auth] 请登录后立即在后台修改密码')
+  } else {
+    // 已有管理员时不允许通过环境变量覆盖密码，避免重启把用户密码重置回默认值。
+    console.log('[auth] 管理员已存在；ADMIN_PASSWORD 仅在首次初始化时生效')
+  }
   const sourceToken = await ensureSourceToken()
   startScheduler()
   setInterval(async () => {

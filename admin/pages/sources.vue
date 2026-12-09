@@ -36,6 +36,58 @@ const uploading = ref(false)
 const uploadDialog = ref(false)
 
 const qualitys = ['128k', '320k', 'flac', 'flac24bit']
+const qualityOptions = computed(() => {
+  const values = new Set(qualitys)
+  for (const source of gateway.sources.value ?? []) {
+    for (const quality of source.platforms?.[platform.value]?.qualitys ?? []) values.add(quality)
+  }
+  return [...values]
+})
+
+const SAMPLE_FIELDS: Record<string, string> = {
+  kw: 'songmid',
+  kg: 'hash',
+  tx: 'songmid',
+  wy: 'id',
+  mg: 'songmid',
+  xm: 'songId',
+  qs: 'trackId',
+  sd: 'trackId',
+  bili: 'bvid',
+  ytb: 'videoId',
+  joox: 'songId',
+}
+const SAMPLE_INFO: Record<string, Record<string, string>> = {
+  kw: { songmid: '228908', name: '示例歌曲', singer: '示例歌手' },
+  tx: { songmid: '0039MnYb0qxYhV', name: '晴天', singer: '周杰伦' },
+  wy: { id: '186016', name: '晴天', singer: '周杰伦' },
+}
+
+const fillTestInfo = async (): Promise<void> => {
+  const field = SAMPLE_FIELDS[platform.value] ?? 'id'
+  try {
+    const recent = await apiFetch(`/api/admin/records?platform=${encodeURIComponent(platform.value)}&result=success`) as {
+      records?: Array<{ song?: string | null; name?: string | null }>
+    }
+    const record = recent.records?.[0]
+    if (record?.song) {
+      testInfo.value = JSON.stringify({
+        musicInfo: { [field]: record.song, name: record.name ?? '', singer: '' },
+      }, null, 2)
+      ElMessage.success('已填入该平台最近一次成功的歌曲 ID')
+      return
+    }
+  } catch {}
+  const sample = SAMPLE_INFO[platform.value]
+  if (sample) {
+    testInfo.value = JSON.stringify({ musicInfo: sample }, null, 2)
+    ElMessage.success('已填入示例，可直接修改为客户端中的真实歌曲信息')
+    return
+  }
+  testInfo.value = JSON.stringify({ musicInfo: { [field]: '' } }, null, 2)
+  ElMessage.info(`请填写 ${field}，示例 ID 可能随平台变化`)
+}
+
 const availablePlatforms = computed(() => {
   const present = new Set<string>()
   for (const source of gateway.sources.value ?? []) {
@@ -250,7 +302,7 @@ const removeCustom = async (row: SourceRow): Promise<void> => {
           />
         </el-select>
         <el-select v-model="rankingQuality" placeholder="排序音质" style="width: 130px" @change="loadRanking">
-          <el-option v-for="item in qualitys" :key="item" :label="`按 ${item}`" :value="item" />
+          <el-option v-for="item in qualityOptions" :key="item" :label="`按 ${item}`" :value="item" />
         </el-select>
         <el-input v-model="keyword" clearable placeholder="搜索名称、作者、文件" />
         <el-select v-model="filterType" placeholder="来源类型" style="width: 140px">
@@ -433,10 +485,16 @@ const removeCustom = async (row: SourceRow): Promise<void> => {
       <el-form label-position="top">
         <el-form-item label="音质">
           <el-select v-model="testQuality" style="width: 100%">
-            <el-option v-for="item in qualitys" :key="item" :label="item" :value="item" />
+            <el-option v-for="item in qualityOptions" :key="item" :label="item" :value="item" />
           </el-select>
         </el-form-item>
         <el-form-item label="musicInfo JSON">
+          <template #label>
+            <div class="test-label">
+              <span>musicInfo JSON</span>
+              <el-button size="small" text type="primary" @click="fillTestInfo">填入最近成功 ID / 示例</el-button>
+            </div>
+          </template>
           <el-input v-model="testInfo" type="textarea" :rows="8" />
         </el-form-item>
       </el-form>
@@ -467,6 +525,12 @@ const removeCustom = async (row: SourceRow): Promise<void> => {
 .test-meta {
   margin-bottom: 16px;
   font-size: 13px;
+}
+.test-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
 }
 .selected-file-name {
   color: var(--el-color-primary);

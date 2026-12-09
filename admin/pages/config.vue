@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import type { RuntimeConfigPayload } from '../types'
+
 const gateway = useGateway()
 const saving = ref(false)
 const proxyPresets = ref<string[]>([])
+const defaults = ref<Partial<RuntimeConfigPayload>>({})
 const form = reactive({
   syncIntervalHours: 6,
   syncOnStart: true,
@@ -26,6 +29,7 @@ const load = async () => {
   if (result.code === 0) {
     Object.assign(form, result.config)
     proxyPresets.value = Array.isArray(result.downloadProxyPresets) ? result.downloadProxyPresets : []
+    defaults.value = (result.defaults ?? {}) as Partial<RuntimeConfigPayload>
   }
 }
 
@@ -58,8 +62,16 @@ const proxyLines = computed(() =>
 
 const fillProxyPresets = () => {
   if (!proxyPresets.value.length) return
-  form.downloadProxyTemplate = proxyPresets.value.join('\n')
-  ElMessage.success(`已填入 ${proxyPresets.value.length} 个常用代理`)
+  const existing = new Set(proxyLines.value)
+  const additions = proxyPresets.value.filter(item => !existing.has(item))
+  form.downloadProxyTemplate = [...proxyLines.value, ...additions].join('\n')
+  ElMessage.success(additions.length ? `已追加 ${additions.length} 个常用代理` : '常用代理已全部存在')
+}
+
+const resetDefaults = () => {
+  if (!Object.keys(defaults.value).length) return
+  Object.assign(form, defaults.value)
+  ElMessage.info('已填入数据库默认值，点击「保存」后生效')
 }
 
 const CONFIG_HELP = {
@@ -71,7 +83,7 @@ const CONFIG_HELP = {
   verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
   cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
   mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
-  autoRank: '不使用人工排序；服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
+  autoRank: '服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
   maxParallelCandidates: '首个候选失败后最多同时启动多少个候选救场；数值越大恢复越快，但上游压力也越大，1 表示串行。',
   hedgeDelayMs: '并发救场时相邻候选的启动间隔，避免同时打满上游；0 表示同时发起。',
   healthScoreHalfLifeHours: '健康评分的半衰期；越小越偏向最近表现，越大越重视长期稳定。',
@@ -94,7 +106,10 @@ const CONFIG_HELP = {
             <h2>运行配置</h2>
             <p>以下值保存在 SQLite，服务启动和运行时优先读取数据库</p>
           </div>
-          <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+          <div class="header-actions">
+            <el-button @click="resetDefaults">恢复默认</el-button>
+            <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+          </div>
         </div>
       </template>
 
@@ -245,7 +260,7 @@ const CONFIG_HELP = {
               />
               <div class="form-hint">{{ CONFIG_HELP.downloadProxyTemplate }}</div>
               <div class="proxy-actions">
-                <el-button size="small" @click="fillProxyPresets">填入常用代理</el-button>
+                <el-button size="small" @click="fillProxyPresets">追加常用代理</el-button>
                 <span class="proxy-count">当前已配置 {{ proxyLines.length }} 个代理</span>
               </div>
             </el-form-item>
@@ -259,6 +274,10 @@ const CONFIG_HELP = {
 <style scoped>
 .config-alert {
   margin-bottom: 18px;
+}
+.header-actions {
+  display: flex;
+  gap: 10px;
 }
 .form-hint {
   margin-top: 4px;

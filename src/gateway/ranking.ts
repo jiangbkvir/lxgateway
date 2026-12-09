@@ -91,8 +91,13 @@ function healthStats(state: RankingState, source: SourceEntry, platform: Platfor
   const recency = Number.isFinite(ageHours) ? Math.pow(0.5, ageHours / halfLife) : 0
   const avgMs = Math.max(0, Number(current.avgMs ?? 0))
   const speed = avgMs > 0 ? Math.max(0, Math.min(1, (5000 - avgMs) / 4500)) : 0.25
+  const lastSuccessAgeMs = current.lastSuccess ? now - Date.parse(current.lastSuccess) : Number.POSITIVE_INFINITY
+  const recentSuccess = Number.isFinite(lastSuccessAgeMs) && lastSuccessAgeMs >= 0
+    ? Math.max(0, 1 - lastSuccessAgeMs / (10 * 60 * 1000))
+    : 0
   return {
     ...current,
+    failures: Math.max(0, Number(current.failures ?? 0)),
     successCount,
     failCount,
     total,
@@ -101,6 +106,7 @@ function healthStats(state: RankingState, source: SourceEntry, platform: Platfor
     recency,
     avgMs,
     speed,
+    recentSuccess,
   }
 }
 
@@ -116,11 +122,12 @@ export function scoreSource(state: RankingState, source: SourceEntry, platform: 
   const reliability = stats.smoothedSuccessRate * 45
   const recency = stats.recency * 15
   const speed = stats.speed * 20
+  const recentSuccess = stats.recentSuccess * 8
   const healthBoost = Math.max(-6, Math.min(10, Number(stats.score ?? 0) / 8))
   // 最近一次失败应显著降低优先级，避免“曾经很快、现在已失效”的源长时间占据首位。
-  const failurePenalty = Math.min(30, Number(stats.failures ?? 0) * 10)
+  const failurePenalty = Math.min(48, Number(stats.failures ?? 0) * 16)
   const coolingPenalty = isCoolingDown(state, source, platform, now) ? 60 : 0
-  const score = qualityScore + reliability + recency + speed + healthBoost - failurePenalty - coolingPenalty
+  const score = qualityScore + reliability + recency + speed + recentSuccess + healthBoost - failurePenalty - coolingPenalty
     + stableTiebreak(source) / 1000
   return {
     score,
@@ -132,6 +139,7 @@ export function scoreSource(state: RankingState, source: SourceEntry, platform: 
       reliability: reliability + stableTiebreak(source) / 1000,
       recency,
       speed,
+      recentSuccess,
       health: healthBoost,
       failures: -failurePenalty,
       cooldown: -coolingPenalty,
@@ -155,6 +163,7 @@ export interface RankedSource {
   breakdown: Record<string, number>
   successCount: number
   failCount: number
+  consecutiveFailures: number
   successRate: number | null
   avgMs: number
   lastSuccess: string | null
@@ -214,6 +223,7 @@ export function rankSources(
         breakdown: scored.breakdown,
         successCount: scored.stats.successCount,
         failCount: scored.stats.failCount,
+        consecutiveFailures: scored.stats.failures,
         successRate: scored.stats.successRate,
         avgMs: scored.stats.avgMs,
         lastSuccess: scored.stats.lastSuccess ?? null,
@@ -225,6 +235,10 @@ export function rankSources(
     })
     .sort((left, right) => {
       if (left.eligible !== right.eligible) return left.eligible ? -1 : 1
+      // 失败过的源仍保留为候选，但排到“最近成功”和“尚未尝试”的源之后，
+      // 避免一个刚失败、只是历史分高的源继续霸占首位拖慢每次解析。
+      const risk = (item: RankedSource): number => item.consecutiveFailures > 0 ? 2 : item.successCount > 0 ? 0 : 1
+      if (risk(left) !== risk(right)) return risk(left) - risk(right)
       return right.score - left.score
     })
 
@@ -257,6 +271,7 @@ export function publicRanking(state: RankingState, platform: Platform, quality: 
     skipReason: item.skipReason,
     successCount: item.successCount,
     failCount: item.failCount,
+    consecutiveFailures: item.consecutiveFailures,
     successRate: item.successRate,
     avgMs: item.avgMs,
     lastSuccess: item.lastSuccess,

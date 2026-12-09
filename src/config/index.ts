@@ -6,6 +6,7 @@ import type { Platform, RuntimeConfig } from '../types.js'
 export const UPSTREAM_REPO = 'guoyue2010/lxmusic-'
 export const UPSTREAM_REPO_URL = `https://github.com/${UPSTREAM_REPO}`
 export const DEFAULT_GITHUB_API_URL = `https://api.github.com/repos/${UPSTREAM_REPO}`
+export const PROJECT_AUTHOR = 'jiangbkvir'
 
 const githubApiPattern = /^https?:\/\/api\.github\.com\/(?:repos\/)?([^/]+)\/([^/]+?)\/?$/i
 
@@ -32,7 +33,6 @@ export const config = {
   port: integer('PORT', 3000, 1),
   dataDir: path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), 'data')),
   adminPassword: process.env.ADMIN_PASSWORD ?? '',
-  sessionSecret: process.env.SESSION_SECRET ?? '',
   githubApiUrl: normalizeGithubApiUrl(process.env.GITHUB_API_URL ?? DEFAULT_GITHUB_API_URL),
   downloadProxyTemplate: '',
   syncIntervalHours: 6,
@@ -133,7 +133,7 @@ export const platformDisplayNames: Record<Platform, string> = {
 }
 
 export const platformLabels: Record<Platform, string> = Object.fromEntries(
-  platformOrder.map(platform => [platform, `${platformDisplayNames[platform] ?? platform} ${platform}`]),
+  platformOrder.map(platform => [platform, platformDisplayNames[platform] ?? platform]),
 ) as Record<Platform, string>
 
 export const platformReferers: Record<Exclude<Platform, 'local'>, string> = {

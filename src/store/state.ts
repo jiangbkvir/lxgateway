@@ -305,64 +305,71 @@ export function resetStateCache(): void {
 }
 
 export async function updateState(mutator: (draft: AppState) => void | Promise<void>): Promise<AppState | null> {
-  await writing
-  writing = (async () => {
+  // 每次写入都接在“已吞掉错误”的链后面，避免一次临时失败导致后续所有写入永久 reject。
+  const previous = writing.catch(() => {})
+  const current = previous.then(async () => {
     const state = await readState()
     await mutator(state)
     writeStateToDatabase(state)
-  })()
-  await writing
+  })
+  writing = current
+  await current
   return cache
 }
 
 export async function updateStateHealth(platform: Platform, updates: Record<string, HealthInfo>): Promise<void> {
-  const state = await readState()
-  const now = new Date().toISOString()
-  for (const [key, update] of Object.entries(updates)) {
-    const health = state.health[key] ??= {}
-    const current: HealthInfo = health[platform] ??= {
-      failures: 0,
-      until: null,
-      successCount: 0,
-      failCount: 0,
-      avgMs: 0,
-      score: 0,
-      lastSuccess: null,
+  const previous = writing.catch(() => {})
+  const current = previous.then(async () => {
+    const state = await readState()
+    const now = new Date().toISOString()
+    for (const [key, update] of Object.entries(updates)) {
+      const health = state.health[key] ??= {}
+      const info: HealthInfo = health[platform] ??= {
+        failures: 0,
+        until: null,
+        successCount: 0,
+        failCount: 0,
+        avgMs: 0,
+        score: 0,
+        lastSuccess: null,
+      }
+      Object.assign(info, update, { updatedAt: now })
     }
-    Object.assign(current, update, { updatedAt: now })
-  }
-  const connection = db()
-  const statement = connection.prepare(`
-    INSERT INTO health (
-      source_key, platform, failures, until, last_success,
-      success_count, fail_count, avg_ms, score
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(source_key, platform) DO UPDATE SET
-      failures = excluded.failures,
-      until = excluded.until,
-      last_success = excluded.last_success,
-      success_count = excluded.success_count,
-      fail_count = excluded.fail_count,
-      avg_ms = excluded.avg_ms,
-      score = excluded.score
-  `)
-  transaction(inner => {
-    for (const [key, current] of Object.entries(state.health)) {
-      const info = current[platform]
-      if (!info) continue
-      statement.run(
-        key,
-        platform,
-        Number(info.failures ?? 0),
-        info.until ?? null,
-        info.lastSuccess ?? null,
-        Number(info.successCount ?? 0),
-        Number(info.failCount ?? 0),
-        Number(info.avgMs ?? 0),
-        Number(info.score ?? 0),
-      )
-    }
+    const connection = db()
+    const statement = connection.prepare(`
+      INSERT INTO health (
+        source_key, platform, failures, until, last_success,
+        success_count, fail_count, avg_ms, score
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(source_key, platform) DO UPDATE SET
+        failures = excluded.failures,
+        until = excluded.until,
+        last_success = excluded.last_success,
+        success_count = excluded.success_count,
+        fail_count = excluded.fail_count,
+        avg_ms = excluded.avg_ms,
+        score = excluded.score
+    `)
+    transaction(inner => {
+      for (const key of Object.keys(updates)) {
+        const info = state.health[key]?.[platform]
+        if (!info) continue
+        statement.run(
+          key,
+          platform,
+          Number(info.failures ?? 0),
+          info.until ?? null,
+          info.lastSuccess ?? null,
+          Number(info.successCount ?? 0),
+          Number(info.failCount ?? 0),
+          Number(info.avgMs ?? 0),
+          Number(info.score ?? 0),
+        )
+      }
+    })
   })
+  writing = current
+  await current
 }
 
 export async function ensureSourceToken(): Promise<string> {
@@ -493,6 +500,14 @@ export async function initializeStore(): Promise<void> {
   await migrateLegacyState()
   resetStateCache()
   const state = await readState()
+  const unusable = state.sources.filter(item => item.enabled && !Object.keys(item.platforms ?? {}).length)
+  if (unusable.length) {
+    await updateState(draft => {
+      for (const item of draft.sources) {
+        if (!Object.keys(item.platforms ?? {}).length) item.enabled = false
+      }
+    })
+  }
   const defaults = defaultRuntimeSettings()
   const current: Record<string, unknown> = state.runtime && typeof state.runtime === 'object' ? state.runtime as unknown as Record<string, unknown> : {}
   const missing = Object.keys(defaults).filter(key => current[key] === undefined)

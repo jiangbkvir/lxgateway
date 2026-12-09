@@ -90,6 +90,7 @@ export interface ReleasePayload {
 }
 
 export interface SyncStatusPayload {
+  syncing?: boolean
   running?: boolean
   lastSync?: string | null
   lastCheck?: string | null

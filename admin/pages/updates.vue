@@ -54,7 +54,7 @@ const statusText = (status: string | undefined): string => STATUS_TEXT[status ??
         <div class="card-heading">
           <div>
             <h2>Release 同步</h2>
-            <p>上游仓库：{{ gateway.overview.value?.config?.githubApiUrl ?? 'https://api.github.com/repos/guoyue2010/lxmusic-' }}</p>
+            <p>上游仓库：https://github.com/guoyue2010/lxmusic-</p>
           </div>
           <el-button type="primary" :loading="syncing" @click="syncNow">
             立即同步

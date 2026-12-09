@@ -1,16 +1,16 @@
 export const PLATFORM_LABELS: Record<string, string> = {
-  kw: '酷我音乐 kw',
-  kg: '酷狗音乐 kg',
-  tx: 'QQ音乐 tx',
-  wy: '网易云音乐 wy',
-  mg: '咪咕音乐 mg',
-  xm: '虾米音乐 xm',
-  qs: '汽水音乐 qs',
-  bili: '哔哩哔哩 bili',
-  ytb: 'YouTube ytb',
-  sd: '汽水音乐 sd',
-  joox: 'JOOX joox',
-  local: '本地音乐 local',
+  kw: '酷我音乐',
+  kg: '酷狗音乐',
+  tx: 'QQ音乐',
+  wy: '网易云音乐',
+  mg: '咪咕音乐',
+  xm: '虾米音乐',
+  qs: '汽水音乐',
+  bili: '哔哩哔哩',
+  ytb: 'YouTube',
+  sd: '汽水音乐',
+  joox: 'JOOX',
+  local: '本地音乐',
 }
 
 export const PLATFORM_OPTIONS = [

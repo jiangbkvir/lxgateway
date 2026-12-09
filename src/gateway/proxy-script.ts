@@ -1,4 +1,4 @@
-import { platformOrder, standardQualitys, platformLabels } from '../config/index.js'
+import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR } from '../config/index.js'
 import JavaScriptObfuscator from 'javascript-obfuscator'
 
 interface ProxyScriptOptions {
@@ -10,7 +10,7 @@ function buildHeader(origin: string): string {
  * @name LX 音源聚合网关
  * @description 固定源地址，服务端自动维护与切换上游音源
  * @version 1.0.0
- * @author lxgateway
+ * @author ${PROJECT_AUTHOR}
  * @homepage ${origin}
  */
 `

@@ -112,6 +112,16 @@ const cacheEntries = computed(() => overview.value.cache?.entries ?? 0)
           <span class="stat-label">同步间隔</span>
           <strong class="stat-value">{{ runtime.syncIntervalHours ?? '-' }} 小时</strong>
           <span class="stat-hint">{{ runtime.syncOnStart ? '启动时自动检查' : '启动时跳过同步' }}</span>
+          <div class="stat-times">
+            <div>
+              <span>上次同步</span>
+              <b>{{ formatTime(overview.sync?.lastSync, false) }}</b>
+            </div>
+            <div>
+              <span>下次预计</span>
+              <b>{{ formatTime(overview.sync?.nextSync, false) }}</b>
+            </div>
+          </div>
         </el-card>
       </el-col>
       <el-col :xs="12" :sm="12" :md="6">
@@ -155,8 +165,8 @@ const cacheEntries = computed(() => overview.value.cache?.entries ?? 0)
           <div class="status-list">
             <div class="status-row">
               <span>同步状态</span>
-              <el-tag :type="overview.sync?.running ? 'warning' : 'success'" size="small">
-                {{ overview.sync?.running ? '同步中' : '空闲' }}
+              <el-tag :type="(overview.sync?.syncing ?? overview.sync?.running) ? 'warning' : 'success'" size="small">
+                {{ (overview.sync?.syncing ?? overview.sync?.running) ? '同步中' : '空闲' }}
               </el-tag>
             </div>
             <div class="status-row">

@@ -269,6 +269,29 @@ a {
   font-size: 11px;
 }
 
+.stat-card .stat-times {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--gateway-line);
+  color: var(--gateway-muted);
+  font-size: 11px;
+}
+
+.stat-card .stat-times div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-card .stat-times b {
+  color: var(--gateway-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .hero-card {
   position: relative;
   overflow: hidden;

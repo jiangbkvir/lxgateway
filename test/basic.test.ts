@@ -58,6 +58,7 @@ test('callScript resolves music url and rejects failure', async () => {
 test('proxy script declares fixed platforms and forwards resolve request', async () => {
   const script = buildProxyScript('http://localhost:3000', { resolveUrl: 'http://localhost:3000/random-token/api/resolve' })
   assert.match(script, /@name LX 音源聚合网关/)
+  assert.match(script, /@author jiangbkvir/)
   assert.match(script, /const \{ EVENT_NAMES, request, on, send \} = globalThis\.lx/)
   assert.match(script, /http:\/\/localhost:3000\/random-token\/api\/resolve/)
   type ResolveRequest = { source: string; action: string; info: unknown }
