@@ -33,6 +33,7 @@ import { inspectScript } from '../lx/runtime.js'
 import { publicRanking } from '../gateway/ranking.js'
 import { asRecord, errorMessage, isPlatform, json, readJson } from './respond.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
+import { requestOrigin } from './origin.js'
 import type { JsonBody } from './respond.js'
 import type { Platform, RuntimeConfig, SessionInfo, SourceEntry, SourcePlatformInfo } from '../types.js'
 
@@ -205,6 +206,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/overview' && req.method === 'GET') {
     const runtimeConfig = await readRuntimeConfig()
+    const origin = requestOrigin(req)
+    const sourceUrl = state.sourceToken ? `${origin}/${state.sourceToken}` : null
+    const resolveUrl = state.sourceToken ? `${origin}/${state.sourceToken}/api/resolve` : null
     return json(res, 200, {
       code: 0,
       release: state.release,
@@ -244,6 +248,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       }),
       sourceRoute: state.sourceToken ? `/${state.sourceToken}` : null,
       resolveRoute: state.sourceToken ? `/${state.sourceToken}/api/resolve` : null,
+      sourceUrl,
+      resolveUrl,
       legacySourceRoute: Boolean(state.legacySourceRoute),
     })
   }

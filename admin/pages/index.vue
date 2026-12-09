@@ -12,10 +12,7 @@ onMounted(async () => {
   }
 })
 
-const sourceAddress = computed(() => {
-  if (!import.meta.client || !gateway.sourceRoute.value) return ''
-  return `${window.location.origin}${gateway.sourceRoute.value}`
-})
+const sourceAddress = computed(() => gateway.sourceUrl.value || '')
 
 const runtime = computed(() => gateway.overview.value?.config ?? {})
 

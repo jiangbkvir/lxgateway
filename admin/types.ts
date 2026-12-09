@@ -118,6 +118,8 @@ export interface OverviewPayload {
   config?: Partial<RuntimeConfigPayload>
   sourceRoute?: string | null
   resolveRoute?: string | null
+  sourceUrl?: string | null
+  resolveUrl?: string | null
   legacySourceRoute?: boolean
 }
 

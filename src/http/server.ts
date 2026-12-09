@@ -1,6 +1,5 @@
 import http from 'node:http'
 import path from 'node:path'
-import type { IncomingMessage } from 'node:http'
 import { config } from '../config/index.js'
 import {
   initialize,
@@ -20,19 +19,7 @@ import { handleMediaProxy } from '../gateway/media-proxy.js'
 import { asRecord, errorMessage, isPlatform, json, readBody } from './respond.js'
 import { serveStatic, staticContentType } from './static.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
-
-function requestOrigin(req: IncomingMessage, url: URL): string {
-  if (config.publicOrigin) return config.publicOrigin
-  const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim()
-  const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim()
-  const trusted = /(^|,)\s*(1|true|yes|always)\s*(,|$)/i.test(config.trustProxy)
-  const protocol = forwardedProto || url.protocol.replace(/:$/, '')
-  const host = forwardedHost || req.headers.host || `127.0.0.1:${config.port}`
-  if (!trusted && (forwardedProto || forwardedHost)) {
-    return `${url.protocol.replace(/:$/, '')}://${req.headers.host || `127.0.0.1:${config.port}`}`
-  }
-  return `${protocol}://${host}`
-}
+import { requestOrigin } from './origin.js'
 
 function safeStaticPath(root: string, relative: string): string | null {
   let decoded: string
