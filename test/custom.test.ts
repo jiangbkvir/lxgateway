@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { root, startServer, waitFor, login } from './helpers.js'
+import { startPlayableServer } from './fixtures/playable-server.js'
 
 const password = '{{SECRET_lxgateway-test-password}}'
 
@@ -11,10 +12,11 @@ test('custom source upload, inspect, and delete', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-custom-'))
   const port = 40500 + Math.floor(Math.random() * 300)
   const baseUrl = `http://127.0.0.1:${port}`
+  const playable = await startPlayableServer()
   const child = startServer({
     dataDir,
     port,
-    env: { ADMIN_PASSWORD: password },
+    env: { ADMIN_PASSWORD: password, TEST_PLAYABLE_BASE_URL: playable.baseUrl },
   })
 
   try {
@@ -32,6 +34,7 @@ test('custom source upload, inspect, and delete', async () => {
     })
     assert.equal(runtime.status, 200)
     const code = await fs.readFile(path.join(root, 'test/fixtures/success.js'), 'utf8')
+      .then(value => value.replace('https://example.com', playable.baseUrl))
 
     const upload = await fetch(`${baseUrl}/api/admin/source/custom`, {
       method: 'POST',
@@ -68,7 +71,7 @@ test('custom source upload, inspect, and delete', async () => {
     })
     const testBody = await testResult.json()
     assert.equal(testBody.code, 0)
-    assert.match(testBody.url, /^https:\/\/example\.com\/[^/]+\.mp3$/)
+    assert.match(testBody.url, new RegExp(`^${playable.baseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[^/]+\\.mp3$`))
 
     const removed = await fetch(`${baseUrl}/api/admin/source/custom`, {
       method: 'DELETE',
@@ -80,6 +83,7 @@ test('custom source upload, inspect, and delete', async () => {
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))
+    await playable.close()
     assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
   }
 })

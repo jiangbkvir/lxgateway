@@ -178,15 +178,21 @@ function validateResponse(response: Response, body: Buffer, requestedUrl: string
   if (HTML_MIMES.has(contentType) || looksLikeDocument(body)) {
     throw new PlaybackVerifyError(contentType ? `返回的是网页而非音频（${contentType}）` : '返回的是网页而非音频', { status, contentType })
   }
+  // 只信任 Content-Type 会把「HTTP 200 + audio/* + HTML/JSON」误判为成功。
+  // 所有普通音频地址都必须通过真实字节指纹，否则客户端会一直加载但无法播放。
   if (contentType.startsWith('audio/') || contentType.startsWith('video/')) {
-    return {
-      url: finalUrl,
-      contentType,
-      status,
-      playlist: false,
-      contentLength: Number.isFinite(contentLength) ? contentLength : body.length,
-      method: 'GET',
+    // TS 分片可能只有 4 字节。视频分片按已声明的 MIME 放行；音频仍必须匹配真实音频指纹。
+    if (looksLikeAudio(body) || (contentType.startsWith('video/') && body[0] === 0x47)) {
+      return {
+        url: finalUrl,
+        contentType,
+        status,
+        playlist: false,
+        contentLength: Number.isFinite(contentLength) ? contentLength : body.length,
+        method: 'GET',
+      }
     }
+    throw new PlaybackVerifyError('声称为音频但内容不是有效音频', { status, contentType })
   }
   if (contentType === 'text/plain') {
     if (looksLikeAudio(body)) return { url: finalUrl, contentType, status, playlist: false, contentLength: body.length, method: 'GET' }

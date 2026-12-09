@@ -5,20 +5,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { root, startServer, waitFor, readDatabase } from './helpers.js'
 import { persistentScriptName } from '../src/lx/script-name.js'
+import { startPlayableServer } from './fixtures/playable-server.js'
 
 const password = '{{SECRET_lxgateway-test-password}}'
 
-async function writeFixtureSources(dataDir: string) {
+async function writeFixtureSources(dataDir: string, playableBaseUrl: string) {
   const scripts = path.join(dataDir, 'scripts', 'test')
   await fs.mkdir(scripts, { recursive: true })
   await fs.writeFile(
     path.join(scripts, 'f.js'),
     await fs.readFile(path.join(root, 'test/fixtures/failing.js')),
   )
-  await fs.writeFile(
-    path.join(scripts, 's.js'),
-    await fs.readFile(path.join(root, 'test/fixtures/success.js')),
-  )
+  const successCode = await fs.readFile(path.join(root, 'test/fixtures/success.js'), 'utf8')
+  await fs.writeFile(path.join(scripts, 's.js'), successCode.replace('https://example.com', playableBaseUrl))
   await fs.writeFile(
     path.join(dataDir, 'state.json'),
     JSON.stringify({
@@ -52,7 +51,8 @@ async function writeFixtureSources(dataDir: string) {
 
 test('resolver auto-orders candidates, fails over, and keeps token route random', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-resolve-'))
-  await writeFixtureSources(dataDir)
+  const playable = await startPlayableServer()
+  await writeFixtureSources(dataDir, playable.baseUrl)
   const port = 39120 + Math.floor(Math.random() * 400)
   const baseUrl = `http://127.0.0.1:${port}`
   const child = startServer({
@@ -84,7 +84,7 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
     })
     const body = await response.json()
     assert.equal(body.code, 0)
-    assert.equal(body.url, 'https://example.com/xyz.mp3')
+    assert.equal(body.url, `${playable.baseUrl}/xyz.mp3`)
     assert.ok(body.attempts.some((item: { result?: string }) => item.result === 'success'))
 
     assert.equal((await fetch(`${baseUrl}/api/resolve`, {
@@ -117,17 +117,21 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))
+    await playable.close()
     assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
   }
 })
 
 test('resolver keeps working from musicScript after release snapshots are removed', async () => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-persist-'))
+  const playable = await startPlayableServer()
   const scripts = path.join(dataDir, 'scripts', 'test')
   const musicDir = path.join(dataDir, 'musicScript')
   await fs.mkdir(scripts, { recursive: true })
   await fs.mkdir(musicDir, { recursive: true })
-  await fs.writeFile(path.join(scripts, 's.js'), await fs.readFile(path.join(root, 'test/fixtures/success.js')))
+  const successCode = await fs.readFile(path.join(root, 'test/fixtures/success.js'), 'utf8')
+    .then(value => value.replace('https://example.com', playable.baseUrl))
+  await fs.writeFile(path.join(scripts, 's.js'), successCode)
 
   const source = {
     key: 's.js',
@@ -139,7 +143,7 @@ test('resolver keeps working from musicScript after release snapshots are remove
   }
   await fs.writeFile(
     path.join(musicDir, persistentScriptName(source)),
-    await fs.readFile(path.join(root, 'test/fixtures/success.js')),
+    successCode,
   )
   await fs.writeFile(
     path.join(dataDir, 'state.json'),
@@ -182,11 +186,12 @@ test('resolver keeps working from musicScript after release snapshots are remove
     })
     const body = await response.json()
     assert.equal(body.code, 0)
-    assert.equal(body.url, 'https://example.com/persisted.mp3')
+    assert.equal(body.url, `${playable.baseUrl}/persisted.mp3`)
     assert.equal(body.sourceKey, '优质/s.js/Success')
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))
+    await playable.close()
     assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
   }
 })

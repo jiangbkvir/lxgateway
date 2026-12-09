@@ -44,6 +44,7 @@ export const config = {
   requestTimeoutMs: 15000,
   initTimeoutMs: integer('INIT_TIMEOUT_MS', 5000, 500),
   cacheTtlSeconds: 120,
+  // 兼容旧配置字段；返回播放地址前始终强制校验真实音频内容，无法关闭。
   verifyPlayback: true,
   verifyTimeoutMs: 5000,
   mediaProxy: true,

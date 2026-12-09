@@ -169,21 +169,57 @@ function looksLikeDocumentChunk(chunk: Uint8Array | undefined): boolean {
   return head.startsWith('<') || head.startsWith('{') || head.startsWith('[') || head.startsWith('<?xml')
 }
 
+function looksLikeAudioChunk(chunk: Uint8Array | undefined): boolean {
+  if (!chunk || chunk.length < 4) return false
+  const body = Buffer.from(chunk)
+  if (body.subarray(0, 3).toString('latin1') === 'ID3') return true
+  if (body.subarray(0, 4).toString('latin1') === 'fLaC') return true
+  if (body.subarray(0, 4).toString('latin1') === 'OggS') return true
+  if (body.subarray(0, 4).toString('latin1') === 'RIFF') return true
+  if (body.subarray(0, 4).toString('latin1') === 'FORM') return true
+  if (body.subarray(0, 4).toString('latin1') === 'wvpk') return true
+  if (body.subarray(4, 8).toString('latin1') === 'ftyp') return true
+  if (body[0] === 0xff && (body[1] & 0xe0) === 0xe0) return true
+  if (body[0] === 0x30 && body[1] === 0x26 && body[2] === 0xb2 && body[3] === 0x75) return true
+  if (body.subarray(0, 4).toString('latin1') === 'MAC ') return true
+  if (body.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return true
+  if (body.subarray(0, 5).toString('latin1') === '#!AMR') return true
+  if (body.length >= 377 && body[0] === 0x47 && body[188] === 0x47 && body[376] === 0x47) return true
+  return false
+}
+
 // 部分上游会把过期/拦截页面标成 audio/mpeg 返回 200。
 // 在发送响应头前嗅探第一块内容，确认真的是媒体而不是网页。
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>
 type BodyReadResult = ReadableStreamReadResult<Uint8Array>
 
-async function sniffMediaBody(upstream: Response): Promise<{ reader: BodyReader | null; first: BodyReadResult | null; suspect: boolean }> {
-  if (!upstream.body) return { reader: null, first: null, suspect: false }
+async function sniffMediaBody(upstream: Response): Promise<{ reader: BodyReader | null; first: BodyReadResult | null; valid: boolean }> {
+  if (!upstream.body) return { reader: null, first: null, valid: false }
   const reader = upstream.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
   let first: BodyReadResult | null = null
   try {
-    first = await reader.read()
+    while (size < 2048) {
+      const chunk = await reader.read()
+      if (!first) first = chunk
+      if (chunk.done) break
+      if (!chunk.value?.length) continue
+      chunks.push(chunk.value)
+      size += chunk.value.length
+    }
   } catch {
-    first = null
+    return { reader, first: null, valid: false }
   }
-  return { reader, first, suspect: looksLikeDocumentChunk(first?.value) }
+  const prefix = chunks.reduce((buffer, chunk) => Buffer.concat([buffer, Buffer.from(chunk)]), Buffer.alloc(0))
+  const playlist = upstreamContentType(upstream).includes('mpegurl') && looksLikePlaylistChunk(prefix)
+  const contentType = upstreamContentType(upstream)
+  const videoSegment = contentType.startsWith('video/') && prefix[0] === 0x47
+  return { reader, first, valid: playlist || videoSegment || (!looksLikeDocumentChunk(prefix) && looksLikeAudioChunk(prefix)) }
+}
+
+function looksLikePlaylistChunk(chunk: Uint8Array): boolean {
+  return Buffer.from(chunk).toString('utf8', 0, Math.min(chunk.length, 64)).trimStart().startsWith('#EXTM3U')
 }
 
 function bodyStreamFrom(reader: BodyReader, first: BodyReadResult | null): Readable {
@@ -328,7 +364,7 @@ export async function handleMediaProxy(req: IncomingMessage, res: ServerResponse
     }
 
     const inspected = await sniffMediaBody(upstream)
-    if (!inspected.suspect && inspected.reader) {
+    if (inspected.valid && inspected.reader) {
       bodyStream = bodyStreamFrom(inspected.reader, inspected.first)
       break
     }
@@ -338,7 +374,7 @@ export async function handleMediaProxy(req: IncomingMessage, res: ServerResponse
       refreshed = true
       continue
     }
-    return sendJson(res, 502, { code: 1, message: '上游返回的是网页而非音频' })
+    return sendJson(res, 502, { code: 1, message: '上游返回内容不是有效音频' })
   }
 
   if (isPlaylist) {

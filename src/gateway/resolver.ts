@@ -244,17 +244,16 @@ async function resolveCandidate(candidate: SourceEntry, context: ResolveContext)
     if (signalAborted(controller)) throw new Error('aborted')
     if (typeof call.result !== 'string' || !/^https?:/i.test(call.result)) throw new Error('无效播放地址')
     let playUrl = call.result
-    let verified = null
-    if (runtime.verifyPlayback !== false) {
-      verified = await verifyPlaybackUrl(playUrl, {
-        timeoutMs: Number(runtime.verifyTimeoutMs ?? config.verifyTimeoutMs),
-        signal: controller.signal,
-        platform,
-        // 新解析结果必须真实探测，不能复用其他请求留下的“曾经可用”缓存。
-        fresh: true,
-      })
-      playUrl = verified.url
-    }
+    // 返回前必须真实探测。上游可能返回 HTTP 200 + audio/* 的 JSON/HTML，
+    // 只信任响应头会让客户端一直加载却无法播放。后台开关不能关闭这道校验。
+    const verified = await verifyPlaybackUrl(playUrl, {
+      timeoutMs: Number(runtime.verifyTimeoutMs ?? config.verifyTimeoutMs),
+      signal: controller.signal,
+      platform,
+      // 新解析结果必须真实探测，不能复用其他请求留下的“曾经可用”缓存。
+      fresh: true,
+    })
+    playUrl = verified.url
     if (signalAborted(controller)) throw new Error('aborted')
     return {
       ok: true,
@@ -523,29 +522,27 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
     let cacheUsable = true
     let cachedPlaylist = Boolean(cached.playlist)
     let cachedVerified = Boolean(cached.verified)
-    if (runtime.verifyPlayback !== false) {
-      const checkStarted = Date.now()
-      try {
-        const ageMs = Date.now() - Number(cached.storedAt ?? 0)
-        const verified = await verifyPlaybackUrl(cached.url, {
-          timeoutMs: Number(runtime.verifyTimeoutMs ?? config.verifyTimeoutMs),
-          platform: source,
-          // 缓存地址超过 20 秒后强制重新探测，避免命中 30 秒探测缓存而放过刚过期的地址。
-          fresh: ageMs > 20000,
-        })
-        cachedUrl = verified.url
-        cachedPlaylist = Boolean(verified.playlist)
-        cachedVerified = true
-      } catch (error) {
-        cacheUsable = false
-        cache.delete(key)
-        attempts.push({
-          sourceKey: cached.sourceKey,
-          result: 'stale',
-          error: `缓存地址不可播放：${(error instanceof Error ? error.message : String(error)).slice(0, 240)}`,
-          durationMs: Date.now() - checkStarted,
-        })
-      }
+    const checkStarted = Date.now()
+    try {
+      const ageMs = Date.now() - Number(cached.storedAt ?? 0)
+      const verified = await verifyPlaybackUrl(cached.url, {
+        timeoutMs: Number(runtime.verifyTimeoutMs ?? config.verifyTimeoutMs),
+        platform: source,
+        // 缓存地址超过 20 秒后强制重新探测，避免命中 30 秒探测缓存而放过刚过期的地址。
+        fresh: ageMs > 20000,
+      })
+      cachedUrl = verified.url
+      cachedPlaylist = Boolean(verified.playlist)
+      cachedVerified = true
+    } catch (error) {
+      cacheUsable = false
+      cache.delete(key)
+      attempts.push({
+        sourceKey: cached.sourceKey,
+        result: 'stale',
+        error: `缓存地址不可播放：${(error instanceof Error ? error.message : String(error)).slice(0, 240)}`,
+        durationMs: Date.now() - checkStarted,
+      })
     }
     if (cacheUsable) {
       appendRecord({

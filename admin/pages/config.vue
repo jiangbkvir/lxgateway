@@ -81,7 +81,7 @@ const CONFIG_HELP = {
   cacheTtlSeconds: '同一平台、歌曲和音质的成功结果在此时长内优先复用，减少重复请求；0 表示关闭缓存。',
   maxRecordAgeDays: '处理记录和更新记录超过该天数后自动清理，避免 SQLite 持续膨胀。',
   maxRecordRows: '处理记录最多保留多少条；超过后自动删除最旧记录，0 表示仅按天数清理。',
-  verifyPlayback: '返回地址前用真实 Range 请求探测，过滤网页、空响应、403/404 等“假成功”；建议保持开启。',
+  verifyPlayback: '已强制开启：返回地址前会读取真实音频字节，过滤网页/JSON 伪装的 audio/*、空响应、403/404 等“假成功”；历史配置开关仅保留兼容。',
   verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
   cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
   mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
@@ -160,7 +160,7 @@ const CONFIG_HELP = {
         <el-row :gutter="16">
           <el-col :xs="24" :sm="8">
             <el-form-item label="校验播放地址">
-              <el-switch v-model="form.verifyPlayback" />
+              <el-switch v-model="form.verifyPlayback" disabled />
               <div class="form-hint">{{ CONFIG_HELP.verifyPlayback }}</div>
             </el-form-item>
           </el-col>

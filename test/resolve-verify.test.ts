@@ -58,6 +58,15 @@ async function startPlaybackServer() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       return res.end('<html>blocked</html>')
     }
+    if (pathname === '/fake.flac') {
+      res.writeHead(200, { 'Content-Type': 'audio/flac' })
+      return res.end('{"code":403,"msg":"expired"}')
+    }
+    if (pathname === '/real.flac') {
+      const flac = Buffer.concat([Buffer.from('fLaC', 'binary'), Buffer.alloc(1024, 0x2a)])
+      res.writeHead(200, { 'Content-Type': 'audio/flac', 'Content-Length': flac.length })
+      return res.end(flac)
+    }
     if (pathname === '/ok.mp3') {
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
       if (range) {
@@ -189,10 +198,106 @@ test('resolver skips a source whose URL is not playable and falls through to the
     assert.equal(body.code, 0)
     assert.equal(body.url, `${playback.baseUrl}/ok.mp3`)
     assert.equal(body.sourceKey, '优质/b-good.js/B Good')
-    assert.equal(body.attempts[0].result, 'fail')
-    assert.match(body.attempts[0].error, /返回地址不可播放/)
-    assert.equal(body.attempts[1].result, 'success')
-    assert.equal(body.attempts[1].verified, true)
+    const failed = body.attempts.find((attempt: { result: string }) => attempt.result === 'fail')
+    assert.ok(failed, JSON.stringify(body.attempts))
+    assert.match(String(failed.error ?? ''), /返回地址不可播放/)
+    const succeeded = body.attempts.find((attempt: { result: string }) => attempt.result === 'success')
+    assert.ok(succeeded, JSON.stringify(body.attempts))
+    assert.equal(succeeded.verified, true)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    await playback.close()
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
+test('resolver rejects a fake audio/flac response and falls through to the next source', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-flac-'))
+  const scripts = path.join(dataDir, 'scripts', 'test')
+  await fs.mkdir(scripts, { recursive: true })
+  const playback = await startPlaybackServer()
+  await fs.writeFile(path.join(scripts, 'a-fake.js'), sourceScript(`${playback.baseUrl}/fake.flac`))
+  await fs.writeFile(path.join(scripts, 'b-real.js'), sourceScript(`${playback.baseUrl}/real.flac`))
+  const fakeHealthKey = '优质/a-fake.js/A Fake'
+  await fs.writeFile(
+    path.join(dataDir, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      admin: null,
+      runtime: {
+        syncOnStart: false,
+        cacheTtlSeconds: 0,
+        verifyPlayback: true,
+        verifyTimeoutMs: 2000,
+        mediaProxy: false,
+        maxParallelCandidates: 1,
+        hedgeDelayMs: 0,
+      },
+      release: { tag: 'test' },
+      sources: [
+        {
+          key: 'a-fake.js',
+          fileName: 'a-fake.js',
+          category: '优质',
+          name: 'A Fake',
+          enabled: true,
+          platforms: { kw: { name: 'A Fake', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+        {
+          key: 'b-real.js',
+          fileName: 'b-real.js',
+          category: '一般',
+          name: 'B Real',
+          enabled: true,
+          platforms: { kw: { name: 'B Real', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+      ],
+      health: {
+        [fakeHealthKey]: {
+          kw: {
+            successCount: 20,
+            failCount: 0,
+            failures: 0,
+            avgMs: 10,
+            lastSuccess: new Date().toISOString(),
+            score: 80,
+          },
+        },
+      },
+      sessions: {},
+    }),
+  )
+
+  const port = 43000 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({ dataDir, port, env: { ADMIN_PASSWORD: password } })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+
+    const response = await fetch(`${baseUrl}/${token}/api/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'kw',
+        action: 'musicUrl',
+        info: { type: '128k', musicInfo: { songmid: 'fake-flac' } },
+      }),
+    })
+    const body = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(body))
+    assert.equal(body.code, 0, JSON.stringify(body))
+    assert.equal(body.url, `${playback.baseUrl}/real.flac`)
+    const failed = body.attempts.find((attempt: { result: string }) => attempt.result === 'fail')
+    const succeeded = body.attempts.find((attempt: { result: string }) => attempt.result === 'success')
+    assert.ok(failed, JSON.stringify(body.attempts))
+    assert.match(String(failed.error ?? ''), /返回地址不可播放/)
+    assert.ok(succeeded, JSON.stringify(body.attempts))
+    assert.equal(succeeded.verified, true)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

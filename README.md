@@ -167,7 +167,7 @@ musicScript/
 | `githubApiUrl` | `https://api.github.com/repos/guoyue2010/lxmusic-` | 上游仓库 API 地址，固定不可修改 |
 | `downloadProxyTemplate` | 8 个常用代理 | 下载代理，一行一个，支持 `{url}` 占位符，失败时按顺序轮询 |
 | `cacheTtlSeconds` | `120` | 播放地址缓存时间 |
-| `verifyPlayback` | `true` | 返回前探测播放地址是否真的可播放 |
+| `verifyPlayback` | `true` | 兼容旧配置；播放探测已强制开启且无法关闭。服务端会读取真实音频字节，伪装成 `audio/*` 的 JSON/HTML 会被判失败并自动切换 |
 | `verifyTimeoutMs` | `5000` | 单个播放地址探测超时 |
 | `mediaProxy` | `true` | 客户端播放网关短链，由服务端转发音频 |
 | `cooldownSeconds` | `300` | 失败源冷却时间 |
