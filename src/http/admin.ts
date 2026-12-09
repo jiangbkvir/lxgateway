@@ -206,7 +206,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   if (pathname === '/api/admin/overview' && req.method === 'GET') {
     const runtimeConfig = await readRuntimeConfig()
-    const origin = requestOrigin(req)
+    const origin = await requestOrigin(req)
     const sourceUrl = state.sourceToken ? `${origin}/${state.sourceToken}` : null
     const resolveUrl = state.sourceToken ? `${origin}/${state.sourceToken}/api/resolve` : null
     return json(res, 200, {
@@ -229,6 +229,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       config: publicRuntimeConfig({
         syncIntervalHours: runtimeConfig.syncIntervalHours,
         syncOnStart: runtimeConfig.syncOnStart,
+        sourceOrigin: runtimeConfig.sourceOrigin,
         githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
         githubToken: runtimeConfig.githubToken,
         downloadProxyTemplate: runtimeConfig.downloadProxyTemplate,
@@ -272,6 +273,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const allowedKeys: Array<keyof RuntimeConfig> = [
       'syncIntervalHours',
       'syncOnStart',
+      'sourceOrigin',
       'githubToken',
       'downloadProxyTemplate',
       'cacheTtlSeconds',
@@ -293,6 +295,20 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
       else if (key === 'verifyPlayback' || key === 'mediaProxy') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
+      else if (key === 'sourceOrigin') {
+        const value = String(body[key] ?? '').trim().replace(/\/+$/, '')
+        if (!value) {
+          updates[key] = ''
+        } else {
+          try {
+            const parsed = new URL(value)
+            if (!/^https?:$/.test(parsed.protocol)) throw new Error('invalid protocol')
+            updates[key] = parsed.origin
+          } catch {
+            return json(res, 400, { code: 1, message: '访问来源地址必须是合法的 http(s) 地址' })
+          }
+        }
+      }
       else if (key === 'githubToken') {
         const value = String(body[key] ?? '').trim()
         if (value === '********') continue

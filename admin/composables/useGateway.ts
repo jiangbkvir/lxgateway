@@ -33,6 +33,7 @@ export const useGateway = () => {
   const sourceRoute = ref('')
   const sourceUrl = ref('')
   const resolveUrl = ref('')
+  const sourceOrigin = ref('')
   const updates = ref<UpdateRecord[]>([])
   const records = ref<ProcessingRecord[]>([])
   const ranking = ref<RankingPayload | null>(null)
@@ -48,6 +49,7 @@ export const useGateway = () => {
     sourceRoute.value = overviewData.sourceRoute ?? ''
     sourceUrl.value = overviewData.sourceUrl ?? ''
     resolveUrl.value = overviewData.resolveUrl ?? ''
+    sourceOrigin.value = overviewData.config?.sourceOrigin ?? ''
     sources.value = sourceData.sources ?? []
     health.value = sourceData.health ?? {}
     updates.value = updateData.records ?? []
@@ -81,6 +83,7 @@ export const useGateway = () => {
     sourceRoute,
     sourceUrl,
     resolveUrl,
+    sourceOrigin,
     updates,
     records,
     ranking,

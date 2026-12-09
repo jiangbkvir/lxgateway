@@ -90,6 +90,7 @@ function defaultRuntimeSettings(): RuntimeConfig {
   return {
     syncIntervalHours: runtimeDefaults.syncIntervalHours,
     syncOnStart: runtimeDefaults.syncOnStart,
+    sourceOrigin: runtimeDefaults.sourceOrigin,
     githubApiUrl: runtimeDefaults.githubApiUrl,
     githubToken: runtimeDefaults.githubToken,
     downloadProxyTemplate: runtimeDefaults.downloadProxyTemplate,
@@ -119,6 +120,7 @@ export async function readRuntimeConfig(): Promise<RuntimeConfig> {
   if (typeof result.verifyPlayback !== 'boolean') result.verifyPlayback = runtimeDefaults.verifyPlayback
   if (result.verifyTimeoutMs < 500) result.verifyTimeoutMs = runtimeDefaults.verifyTimeoutMs
   if (typeof result.mediaProxy !== 'boolean') result.mediaProxy = runtimeDefaults.mediaProxy
+  if (typeof result.sourceOrigin !== 'string') result.sourceOrigin = runtimeDefaults.sourceOrigin
   if (!state.runtime || typeof result.githubToken !== 'string') result.githubToken = runtimeDefaults.githubToken
   if (result.cooldownSeconds < 0) result.cooldownSeconds = runtimeDefaults.cooldownSeconds
   if (result.failureThreshold < 1) result.failureThreshold = runtimeDefaults.failureThreshold

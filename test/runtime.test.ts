@@ -35,6 +35,7 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.deepEqual(initialBody.config, {
       syncIntervalHours: 6,
       syncOnStart: false,
+      sourceOrigin: '',
       githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
       githubToken: '',
       downloadProxyTemplate: DOWNLOAD_PROXY_PRESETS.join('\n'),

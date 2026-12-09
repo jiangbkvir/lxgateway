@@ -50,9 +50,63 @@ test('gateway script and admin overview use the external origin with port', asyn
     const overview = await overviewResponse.json() as {
       sourceUrl?: string
       resolveUrl?: string
+      config?: { sourceOrigin?: string }
     }
     assert.equal(overview.sourceUrl, `${externalOrigin}/${token}`)
     assert.equal(overview.resolveUrl, `${externalOrigin}/${token}/api/resolve`)
+    assert.equal(overview.config?.sourceOrigin, '')
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
+test('saved source origin is used for generated gateway urls and survives route rotation', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-source-origin-'))
+  const port = 40400 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: 'test-password' },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const { cookie, csrf } = await login(baseUrl, 'test-password')
+    const headers = { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }
+    const saveResponse = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ sourceOrigin: 'https://configured.example.com:8888' }),
+    })
+    assert.equal(saveResponse.status, 200)
+
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(typeof token === 'string' && token)
+
+    const sourceResponse = await fetch(`${baseUrl}/${token}`)
+    assert.equal(sourceResponse.status, 200)
+    const sourceScript = await sourceResponse.text()
+    assert.match(sourceScript, /@homepage https:\/\/configured\.example\.com:8888/)
+    assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/configured\.example\.com:8888\/[^"]+\/api\/resolve"/)
+
+    const rotateResponse = await fetch(`${baseUrl}/api/admin/source-route`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ legacySourceRoute: false }),
+    })
+    assert.equal(rotateResponse.status, 200)
+    const nextDatabase = readDatabase(dataDir)
+    const nextToken = nextDatabase.setting('sourceToken')
+    nextDatabase.close()
+    assert.ok(typeof nextToken === 'string' && nextToken && nextToken !== token)
+
+    const nextScript = await (await fetch(`${baseUrl}/${nextToken}`)).text()
+    assert.match(nextScript, /const GATEWAY_URL = "https:\/\/configured\.example\.com:8888\/[^"]+\/api\/resolve"/)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

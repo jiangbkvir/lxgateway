@@ -64,6 +64,7 @@ export interface RankingPayload {
 export interface RuntimeConfigPayload {
   syncIntervalHours: number
   syncOnStart: boolean
+  sourceOrigin: string
   githubApiUrl: string
   githubToken: string
   downloadProxyTemplate: string

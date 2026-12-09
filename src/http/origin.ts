@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import { config } from '../config/index.js'
+import { readRuntimeConfig } from '../store/index.js'
 
 const headerValue = (value: string | string[] | undefined): string => {
   const raw = Array.isArray(value) ? value[0] : value
@@ -49,8 +50,11 @@ function hostWithPort(host: string, port: string): string {
   }
 }
 
-export function requestOrigin(req: IncomingMessage, url?: URL): string {
+export async function requestOrigin(req: IncomingMessage, url?: URL): Promise<string> {
   if (config.publicOrigin) return config.publicOrigin
+  const runtimeConfig = await readRuntimeConfig()
+  const savedOrigin = runtimeConfig.sourceOrigin?.trim().replace(/\/+$/, '')
+  if (savedOrigin) return savedOrigin
 
   const forwardedProto = headerValue(req.headers['x-forwarded-proto'])
   const forwardedHost = headerValue(req.headers['x-forwarded-host'])

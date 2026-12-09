@@ -8,6 +8,7 @@ const defaults = ref<Partial<RuntimeConfigPayload>>({})
 const form = reactive({
   syncIntervalHours: 6,
   syncOnStart: true,
+  sourceOrigin: '',
   cacheTtlSeconds: 120,
   verifyPlayback: true,
   verifyTimeoutMs: 5000,
@@ -30,9 +31,21 @@ const load = async () => {
   const result = await apiFetch('/api/admin/runtime')
   if (result.code === 0) {
     Object.assign(form, result.config)
+    if (!form.sourceOrigin && gateway.sourceUrl.value) {
+      try {
+        form.sourceOrigin = new URL(gateway.sourceUrl.value).origin
+      } catch {
+        form.sourceOrigin = ''
+      }
+    }
     proxyPresets.value = Array.isArray(result.downloadProxyPresets) ? result.downloadProxyPresets : []
     defaults.value = (result.defaults ?? {}) as Partial<RuntimeConfigPayload>
   }
+}
+
+const useCurrentOrigin = () => {
+  if (typeof window === 'undefined') return
+  form.sourceOrigin = new URL(window.location.href).origin
 }
 
 onMounted(load)
@@ -47,6 +60,7 @@ const save = async () => {
     if (result.code === 0) {
       ElMessage.success('配置已保存')
       await gateway.refreshBase()
+      form.sourceOrigin = gateway.sourceOrigin.value
     } else {
       ElMessage.error(result.message ?? '保存失败')
     }
@@ -85,6 +99,7 @@ const CONFIG_HELP = {
   verifyPlayback: '已强制开启：返回地址前会读取真实音频字节，过滤网页/JSON 伪装的 audio/*、空响应、403/404 等“假成功”；历史配置开关仅保留兼容。',
   verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
   cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
+  sourceOrigin: '客户端实际访问网关的协议、域名和端口，例如 https://example.com:8888。留空时自动从当前请求推断；设置后生成音源脚本和解析地址都使用这里的值，不包含随机路由。',
   mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
   autoRank: '服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
   maxParallelCandidates: '首个候选失败后最多同时启动多少个候选救场；数值越大恢复越快，但上游压力也越大，1 表示串行。',
@@ -118,6 +133,19 @@ const CONFIG_HELP = {
       </template>
 
       <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :xs="24">
+            <el-form-item label="访问来源地址">
+              <el-input v-model="form.sourceOrigin" placeholder="留空自动识别，例如：https://example.com:8888" />
+              <div class="source-origin-actions">
+                <el-button size="small" @click="useCurrentOrigin">使用当前地址</el-button>
+                <el-button size="small" @click="form.sourceOrigin = gateway.sourceOrigin.value">使用数据库值</el-button>
+              </div>
+              <div class="form-hint">{{ CONFIG_HELP.sourceOrigin }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
         <el-alert
           type="info"
           :closable="false"
@@ -321,5 +349,10 @@ const CONFIG_HELP = {
   align-items: center;
   gap: 10px;
   margin-top: 6px;
+}
+.source-origin-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
 }
 </style>

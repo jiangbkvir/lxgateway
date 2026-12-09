@@ -45,7 +45,7 @@ const server = http.createServer(async (req, res) => {
     const tokenRoute = sourceToken ? `/${sourceToken}` : ''
     const isTokenRoute = sourceToken && pathname === tokenRoute
     const isLegacyRoute = pathname === '/source.js' && state.legacySourceRoute
-    const origin = requestOrigin(req, url)
+    const origin = await requestOrigin(req, url)
     if ((isTokenRoute || isLegacyRoute) && req.method === 'GET') {
       const resolveUrl = `${origin}${tokenRoute}/api/resolve`
       const script = buildObfuscatedProxyScript(origin, { resolveUrl })
@@ -146,6 +146,14 @@ async function main() {
     }
   }, 86400000).unref?.()
   server.listen(config.port, config.host, () => {
+    void (async () => {
+      try {
+        const runtimeConfig = await readRuntimeConfig()
+        const configuredOrigin = runtimeConfig.sourceOrigin || config.publicOrigin
+        if (configuredOrigin) console.log(`[server] 对外地址已固定为 ${configuredOrigin}（后台运行配置可修改）`)
+      } catch {
+      }
+    })()
     const hostText = config.host === '0.0.0.0' ? '0.0.0.0' : config.host
     const listenOrigin = config.publicOrigin || `http://${hostText === '0.0.0.0' ? '127.0.0.1' : hostText}:${config.port}`
     console.log(`[server] lxgateway listening on http://${hostText}:${config.port}`)
@@ -153,7 +161,6 @@ async function main() {
     console.log(`[server] 随机解析接口: ${listenOrigin}/${sourceToken}/api/resolve`)
     console.log(`[server] 本机后台地址: ${listenOrigin}/admin`)
     if (config.host === '0.0.0.0') console.log(`[server] 局域网后台地址: http://<局域网IP>:${config.port}/admin`)
-    if (config.publicOrigin) console.log(`[server] 对外地址已固定为 ${config.publicOrigin}（请确认反代已正确传递该地址）`)
   })
 }
 
