@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 import { readDatabase, startServer, waitFor, login } from './helpers.js'
 
 test('gateway script and admin overview use the external origin with port', async () => {
@@ -12,7 +13,7 @@ test('gateway script and admin overview use the external origin with port', asyn
   const child = startServer({
     dataDir,
     port,
-    env: { ADMIN_PASSWORD: 'test-password' },
+    env: { ADMIN_PASSWORD: 'test-password', TRUST_PROXY: 'true' },
   })
 
   try {
@@ -27,10 +28,10 @@ test('gateway script and admin overview use the external origin with port', asyn
     const proxyHeaders = {
       'X-Forwarded-Proto': 'https',
       'X-Forwarded-Host': 'gateway.example.com:8888',
+      'X-Forwarded-Port': '8888',
     }
     const sourceResponse = await fetch(`${baseUrl}/${token}`, {
       headers: {
-        Referer: `${externalOrigin}/`,
         ...proxyHeaders,
       },
     })
@@ -57,4 +58,30 @@ test('gateway script and admin overview use the external origin with port', asyn
     await new Promise(resolve => child.once('exit', resolve))
     assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
   }
+})
+
+test('proxy script keeps the browser entry port when the server origin has none', async () => {
+  const { buildProxyScript } = await import('../src/gateway/proxy-script.js')
+  const script = buildProxyScript('https://gateway.example.com', {
+    resolveUrl: 'https://gateway.example.com/token/api/resolve',
+  })
+  let capturedUrl = ''
+  let handler: ((request: unknown) => Promise<string>) | null = null
+  const lx = {
+    EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+    on(name: string, fn: (request: unknown) => Promise<string>) { if (name === 'request') handler = fn },
+    send() {},
+    request(url: string, _options: unknown, callback: (error: Error | null, response: { statusCode: number; body: string }) => void) {
+      capturedUrl = url
+      callback(null, { statusCode: 200, body: JSON.stringify({ code: 0, url: 'https://example.invalid/ok.mp3' }) })
+    },
+  }
+  const document = { currentScript: { src: 'https://gateway.example.com:8888/token' } }
+  const location = { origin: 'https://gateway.example.com:8888' }
+  const sandbox = { globalThis: { lx, document, location }, lx, document, location, URL }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(script, sandbox)
+  assert.ok(handler)
+  await (handler as (request: unknown) => Promise<string>)({ source: 'kw', action: 'musicUrl', info: {} })
+  assert.equal(capturedUrl, 'https://gateway.example.com:8888/token/api/resolve')
 })

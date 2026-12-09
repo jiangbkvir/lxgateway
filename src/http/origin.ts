@@ -13,6 +13,21 @@ function requestHeader(req: IncomingMessage, name: string): string {
   return headerValue(Array.isArray(value) ? value : value)
 }
 
+function portFromForwardedHost(value: string): string {
+  if (!value) return ''
+  try {
+    return new URL(`http://${value}`).port
+  } catch {
+    return ''
+  }
+}
+
+function forwardedPort(req: IncomingMessage): string {
+  return headerValue(req.headers['x-forwarded-port']) ||
+    portFromForwardedHost(headerValue(req.headers['x-forwarded-host'])) ||
+    portFromForwardedHost(headerValue(req.headers['forwarded']))
+}
+
 function refererOrigin(req: IncomingMessage, url: URL): { protocol: string; host: string } | null {
   for (const value of [requestHeader(req, 'referer'), url.searchParams.get('origin'), url.searchParams.get('baseUrl')]) {
     if (!value) continue
@@ -24,6 +39,16 @@ function refererOrigin(req: IncomingMessage, url: URL): { protocol: string; host
   return null
 }
 
+function hostWithPort(host: string, port: string): string {
+  if (!port || !host) return host
+  try {
+    const parsed = new URL(`http://${host}`)
+    return `${parsed.hostname}:${port}`
+  } catch {
+    return host
+  }
+}
+
 export function requestOrigin(req: IncomingMessage, url?: URL): string {
   if (config.publicOrigin) return config.publicOrigin
 
@@ -31,14 +56,15 @@ export function requestOrigin(req: IncomingMessage, url?: URL): string {
   const forwardedHost = headerValue(req.headers['x-forwarded-host'])
   const requestUrl = url ?? new URL(req.url ?? '/', `http://${headerValue(req.headers.host) || 'localhost'}`)
   const directHost = requestHeader(req, 'host')
+  const proxyPort = forwardedPort(req)
   const external = refererOrigin(req, requestUrl)
-  const fallbackHost = external?.host || forwardedHost || directHost || `127.0.0.1:${config.port}`
+  const fallbackHost = hostWithPort(external?.host || forwardedHost || directHost || `127.0.0.1:${config.port}`, proxyPort)
   const fallbackProtocol = isTrustedProxy()
     ? ((req.socket as { encrypted?: boolean }).encrypted ? 'https' : requestUrl.protocol.replace(/:$/, ''))
     : (external?.protocol || forwardedProto || ((req.socket as { encrypted?: boolean }).encrypted ? 'https' : requestUrl.protocol.replace(/:$/, '')))
 
   if (isTrustedProxy()) {
-    return `${forwardedProto || fallbackProtocol}://${forwardedHost || fallbackHost}`
+    return `${forwardedProto || fallbackProtocol}://${hostWithPort(forwardedHost || directHost, proxyPort) || fallbackHost}`
   }
 
   return `${fallbackProtocol}://${fallbackHost}`

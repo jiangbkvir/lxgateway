@@ -26,6 +26,35 @@ function buildBody(baseUrl: string, options: ProxyScriptOptions = {}): string {
   return `
 const { EVENT_NAMES, request, on, send } = globalThis.lx
 const GATEWAY_URL = ${JSON.stringify(resolveUrl)}
+const scriptBaseUrl = (() => {
+  try {
+    const scriptUrl = globalThis.document?.currentScript?.src
+    if (scriptUrl) {
+      const url = new URL(scriptUrl)
+      if (url.port) return url.origin
+    }
+    const pageUrl = globalThis.location?.href
+    if (pageUrl) {
+      const url = new URL(pageUrl)
+      if (url.port) return url.origin
+    }
+    return globalThis.location?.origin
+  } catch {
+    return globalThis.location?.origin
+  }
+})() || ${JSON.stringify(origin)}
+const resolveGatewayUrl = () => {
+  try {
+    const base = new URL(scriptBaseUrl)
+    const configured = new URL(${JSON.stringify(resolveUrl)})
+    if (configured.hostname === base.hostname && configured.protocol === base.protocol) {
+      if (base.port) configured.port = base.port
+    }
+    return configured.href
+  } catch {
+    return GATEWAY_URL
+  }
+}
 const SOURCES = ${JSON.stringify(sources, null, 2)}
 
 const httpRequest = (url, options) => new Promise((resolve, reject) => {
@@ -41,7 +70,7 @@ const httpRequest = (url, options) => new Promise((resolve, reject) => {
 on(EVENT_NAMES.request, ({ source, action, info }) => {
   if (action !== 'musicUrl') return Promise.reject(new Error('不支持的操作：' + action))
   if (!SOURCES[source]) return Promise.reject(new Error('不支持的平台：' + source))
-  return httpRequest(GATEWAY_URL, {
+  return httpRequest(resolveGatewayUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source, action, info }),
