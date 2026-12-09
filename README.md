@@ -165,6 +165,7 @@ musicScript/
 | `syncIntervalHours` | `6` | 定时同步间隔（小时） |
 | `syncOnStart` | `true` | 启动时立即同步 |
 | `githubApiUrl` | `https://api.github.com/repos/guoyue2010/lxmusic-` | 上游仓库 API 地址，固定不可修改 |
+| `githubToken` | 空（首次启动读取 `GITHUB_TOKEN` 环境变量） | GitHub 个人访问令牌，用于提升 release API 配额；保存后同步立即使用，接口只返回掩码 |
 | `downloadProxyTemplate` | 8 个常用代理 | 下载代理，一行一个，支持 `{url}` 占位符，失败时按顺序轮询 |
 | `cacheTtlSeconds` | `120` | 播放地址缓存时间 |
 | `verifyPlayback` | `true` | 兼容旧配置；播放探测已强制开启且无法关闭。服务端会读取真实音频字节，伪装成 `audio/*` 的 JSON/HTML 会被判失败并自动切换 |

@@ -22,6 +22,7 @@ const form = reactive({
   maxRecordAgeDays: 30,
   maxRecordRows: 50000,
   githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
+  githubToken: '',
   downloadProxyTemplate: '',
 })
 
@@ -94,6 +95,7 @@ const CONFIG_HELP = {
   requestTimeoutMs: '单个音源脚本执行一次请求的最长等待时间，超时后切换到下一个候选。',
   resolveBudgetMs: '一次客户端解析的总时长上限；超过后不再启动新候选，尽快返回已有结果或失败。',
   githubApiUrl: '网关从这里查询 guoyue2010/lxmusic- 的最新 release，决定下载哪个版本；已固定以避免误配置。',
+  githubToken: 'GitHub 个人访问令牌（PAT），用于提升 release API 配额；需具备 public_repo 或 repo 权限。保存后同步立即使用，已配置时接口只返回掩码，不会回显明文。',
   downloadProxyTemplate: '一行一个 GitHub 下载代理，支持 {url} 占位符；下载按“直连 → 第 1 行 → 第 2 行 …”轮询，单个代理 15 秒无响应即跳过。',
 }
 
@@ -253,6 +255,21 @@ const CONFIG_HELP = {
                 </template>
               </el-input>
               <div class="form-hint">{{ CONFIG_HELP.githubApiUrl }}</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="16">
+          <el-col :xs="24">
+            <el-form-item label="GitHub Token">
+              <el-input
+                v-model="form.githubToken"
+                type="password"
+                show-password
+                autocomplete="off"
+                placeholder="ghp_... 或 github_pat_...；留空表示清除 Token"
+              />
+              <div class="form-hint">{{ CONFIG_HELP.githubToken }}</div>
             </el-form-item>
           </el-col>
         </el-row>

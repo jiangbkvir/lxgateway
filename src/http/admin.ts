@@ -39,6 +39,10 @@ import type { Platform, RuntimeConfig, SessionInfo, SourceEntry, SourcePlatformI
 const SESSION_COOKIE = 'lxgateway_session'
 const CSRF_COOKIE = 'lxgateway_csrf'
 const SESSION_TTL = config.sessionTtlMs
+const publicRuntimeConfig = <T extends Record<string, unknown>>(config: T): T => ({
+  ...config,
+  githubToken: config.githubToken ? '********' : '',
+})
 
 const parseCookies = (header: string | undefined): Record<string, string> => Object.fromEntries(String(header ?? '').split(';').map(part => {
   const index = part.indexOf('=')
@@ -218,10 +222,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         }
       })(),
       cache: getCacheStats(),
-      config: {
+      config: publicRuntimeConfig({
         syncIntervalHours: runtimeConfig.syncIntervalHours,
         syncOnStart: runtimeConfig.syncOnStart,
         githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
+        githubToken: runtimeConfig.githubToken,
         downloadProxyTemplate: runtimeConfig.downloadProxyTemplate,
         cacheTtlSeconds: runtimeConfig.cacheTtlSeconds,
         verifyPlayback: runtimeConfig.verifyPlayback,
@@ -236,7 +241,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         healthScoreHalfLifeHours: runtimeConfig.healthScoreHalfLifeHours,
         maxRecordAgeDays: runtimeConfig.maxRecordAgeDays,
         maxRecordRows: runtimeConfig.maxRecordRows,
-      },
+      }),
       sourceRoute: state.sourceToken ? `/${state.sourceToken}` : null,
       resolveRoute: state.sourceToken ? `/${state.sourceToken}/api/resolve` : null,
       legacySourceRoute: Boolean(state.legacySourceRoute),
@@ -247,7 +252,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const runtimeConfig = await readRuntimeConfig()
     return json(res, 200, {
       code: 0,
-      config: { ...runtimeConfig, githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl) },
+      config: publicRuntimeConfig({ ...runtimeConfig, githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl) }),
       downloadProxyPresets: DOWNLOAD_PROXY_PRESETS,
       defaults: runtimeDefaults,
       githubApiUrlReadOnly: true,
@@ -261,6 +266,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const allowedKeys: Array<keyof RuntimeConfig> = [
       'syncIntervalHours',
       'syncOnStart',
+      'githubToken',
       'downloadProxyTemplate',
       'cacheTtlSeconds',
       'verifyPlayback',
@@ -281,6 +287,11 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
       else if (key === 'verifyPlayback' || key === 'mediaProxy') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
+      else if (key === 'githubToken') {
+        const value = String(body[key] ?? '').trim()
+        if (value === '********') continue
+        updates[key] = value.slice(0, 512)
+      }
       else if (['cacheTtlSeconds', 'verifyTimeoutMs', 'cooldownSeconds', 'failureThreshold', 'resolveBudgetMs', 'requestTimeoutMs', 'maxParallelCandidates', 'hedgeDelayMs', 'healthScoreHalfLifeHours', 'maxRecordAgeDays', 'maxRecordRows'].includes(key)) updates[key] = Number(body[key])
       else updates[key] = body[key]
     }
@@ -305,7 +316,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const nextConfig = await readRuntimeConfig()
     return json(res, 200, {
       code: 0,
-      config: { ...nextConfig, githubApiUrl: normalizeGithubApiUrl(nextConfig.githubApiUrl) },
+      config: publicRuntimeConfig({ ...nextConfig, githubApiUrl: normalizeGithubApiUrl(nextConfig.githubApiUrl) }),
     })
   }
 

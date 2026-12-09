@@ -108,6 +108,7 @@ export const runtimeDefaults = {
   syncIntervalHours: 6,
   syncOnStart: true,
   githubApiUrl: DEFAULT_GITHUB_API_URL,
+  githubToken: config.githubToken,
   downloadProxyTemplate: DOWNLOAD_PROXY_PRESETS.join('\n'),
   cacheTtlSeconds: 120,
   verifyPlayback: true,

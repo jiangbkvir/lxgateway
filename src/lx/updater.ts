@@ -221,13 +221,14 @@ async function fetchLatestRelease(): Promise<{ release: GitHubRelease; asset: Gi
     'User-Agent': 'lxgateway/1.0',
     Accept: 'application/vnd.github+json',
   }
-  if (config.githubToken) headers.Authorization = `Bearer ${config.githubToken}`
+  const githubToken = String(runtimeConfig.githubToken ?? '').trim()
+  if (githubToken) headers.Authorization = `Bearer ${githubToken}`
   const response = await fetch(`${apiUrl.replace(/\/$/, '')}/releases/latest`, {
     headers,
     signal: AbortSignal.timeout(30000),
   })
-  if (response.status === 403 && (!config.githubToken || response.headers.get('x-ratelimit-remaining') === '0')) {
-    throw new Error('GitHub API 失败：HTTP 403（出口 IP 触发限流，可配置 GITHUB_TOKEN 提升配额）')
+  if (response.status === 403 && (!githubToken || response.headers.get('x-ratelimit-remaining') === '0')) {
+    throw new Error('GitHub API 失败：HTTP 403（出口 IP 触发限流，请在后台「运行配置」填写 GitHub Token 提升配额）')
   }
   if (!response.ok) throw new Error(`GitHub API 失败：HTTP ${response.status}`)
   const release = await response.json() as GitHubRelease

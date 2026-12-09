@@ -36,6 +36,7 @@ test('runtime configuration is persisted in database and returned through admin 
       syncIntervalHours: 6,
       syncOnStart: false,
       githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
+      githubToken: '',
       downloadProxyTemplate: DOWNLOAD_PROXY_PRESETS.join('\n'),
       cacheTtlSeconds: 120,
       verifyPlayback: true,
@@ -60,6 +61,7 @@ test('runtime configuration is persisted in database and returned through admin 
       body: JSON.stringify({
         syncIntervalHours: 8,
         syncOnStart: false,
+        githubToken: 'github_pat_test_token',
         cacheTtlSeconds: 30,
         verifyPlayback: false,
         verifyTimeoutMs: 2500,
@@ -80,6 +82,7 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.equal(updatedBody.config.syncIntervalHours, 8)
     assert.equal(updatedBody.config.syncOnStart, false)
     assert.equal(updatedBody.config.githubApiUrl, 'https://api.github.com/repos/guoyue2010/lxmusic-', 'GitHub 地址不应被修改')
+    assert.equal(updatedBody.config.githubToken, '********', 'GitHub Token 不应明文回显')
     assert.equal(updatedBody.config.verifyPlayback, false)
     assert.equal(updatedBody.config.verifyTimeoutMs, 2500)
     assert.equal(updatedBody.config.mediaProxy, false)
@@ -90,7 +93,9 @@ test('runtime configuration is persisted in database and returned through admin 
 
     const checkResponse = await fetch(`${baseUrl}/api/admin/runtime`, { headers })
     assert.equal(checkResponse.status, 200)
-    assert.equal((await checkResponse.json()).config.syncIntervalHours, 8)
+    const checkedBody = await checkResponse.json()
+    assert.equal(checkedBody.config.syncIntervalHours, 8)
+    assert.equal(checkedBody.config.githubToken, '********')
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))
