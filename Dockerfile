@@ -1,23 +1,23 @@
 FROM node:22-alpine
 
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     PORT=3000 \
+    TZ=Asia/Shanghai \
     DATA_DIR=/app/data \
-    MUSIC_SCRIPT_DIR=/app/data/musicScript \
-    TZ=Asia/Shanghai
+    MUSIC_SCRIPT_DIR=/app/data/musicScript
 
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --include=dev
-COPY nuxt.config.ts tsconfig.json ./
-COPY admin ./admin
-COPY public ./public
-COPY typings ./typings
-COPY scripts ./scripts
-RUN npm run build:admin && npm prune --omit=dev && npm cache clean --force
-COPY src ./src
 
-RUN mkdir -p /app/data /app/data/scripts /app/data/custom /app/data/musicScript
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY tsconfig.json ./
+COPY src ./src
+COPY scripts ./scripts
+COPY public ./public
+
+RUN mkdir -p /app/data /app/data/scripts /app/data/custom /app/data/musicScript /app/public/admin-ui
 VOLUME ["/app/data"]
 EXPOSE 3000
 

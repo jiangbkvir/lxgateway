@@ -7,4 +7,5 @@ musicScript
 .env
 *.log
 test
-public/admin-ui
+admin
+.github

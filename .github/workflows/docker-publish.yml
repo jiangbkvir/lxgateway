@@ -17,10 +17,44 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: lxgateway
+  IMAGE_TAG: lxgateway:ci
+  REGISTRY_GHCR: ghcr.io
 
 jobs:
   verify:
-    name: Verify project
+    name: 1. 验证项目
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Run type checks
+        run: npm run typecheck
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  build-assets:
+    name: 2. 构建管理后台
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -40,30 +74,65 @@ jobs:
       - name: Build admin UI
         run: npm run build:admin
 
-      - name: Run tests
-        run: npm test
+      - name: Upload admin UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-ui
+          path: public/admin-ui
+          retention-days: 1
 
-      - name: Run type checks
-        run: npm run typecheck
-
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-  publish:
-    name: Build and publish image
-    needs: verify
+  build-image:
+    name: 3. 构建镜像
+    needs: build-assets
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
 
-    permissions:
-      contents: read
-      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    env:
-      REGISTRY: ghcr.io
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Download admin UI
+        uses: actions/download-artifact@v4
+        with:
+          name: admin-ui
+          path: public/admin-ui
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image once
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: ${{ env.IMAGE_TAG }}
+          outputs: type=docker,dest=${{ runner.temp }}/lxgateway.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          labels: |
+            org.opencontainers.image.title=${{ env.IMAGE_NAME }}
+            org.opencontainers.image.description=LX Music custom source aggregation gateway
+            org.opencontainers.image.authors=jiangbkvir
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=UNLICENSED
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: ${{ runner.temp }}/lxgateway.tar
+          retention-days: 1
+
+  push-ghcr:
+    name: 4a. 推送 GitHub 镜像
+    needs: build-image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -71,29 +140,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve image name
-        id: image
-        shell: bash
-        run: echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: image
+          path: ${{ runner.temp }}
 
-      - name: Extract image metadata
+      - name: Load image
+        run: docker load -i "${{ runner.temp }}/lxgateway.tar"
+
+      - name: Extract GHCR metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ steps.image.outputs.name }}
+          images: ${{ env.REGISTRY_GHCR }}/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
             type=ref,event=branch
@@ -101,68 +161,109 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-          labels: |
-            org.opencontainers.image.title=lxgateway
-            org.opencontainers.image.description=LX Music custom source aggregation gateway
-            org.opencontainers.image.authors=jiangbkvir
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.licenses=UNLICENSED
 
-      - name: Build and push to GHCR
-        uses: docker/build-push-action@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          registry: ${{ env.REGISTRY_GHCR }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push GHCR tags
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            tag="$(printf '%s' "$tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            [[ -n "$tag" ]] || continue
+            docker tag "${IMAGE_TAG}" "$tag"
+            docker push "$tag"
+          done <<< "$TAGS"
+
+  push-dockerhub:
+    name: 4b. 推送 Docker Hub 镜像
+    needs: build-image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+    steps:
+      - name: Check Docker Hub secrets
+        if: env.DOCKERHUB_USERNAME == '' || env.DOCKERHUB_TOKEN == ''
+        run: |
+          echo "::error::缺少 DOCKERHUB_USERNAME 或 DOCKERHUB_TOKEN，无法推送 Docker Hub 镜像"
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Load image
+        run: docker load -i "${{ runner.temp }}/lxgateway.tar"
+
+      - name: Extract Docker Hub metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: docker.io/${{ env.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
 
       - name: Log in to Docker Hub
-        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
         uses: docker/login-action@v3
         with:
           registry: docker.io
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
 
-      - name: Mirror tags to Docker Hub
-        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+      - name: Push Docker Hub tags
         shell: bash
         env:
-          SOURCE_TAGS: ${{ steps.meta.outputs.tags }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          username="$(printf '%s' "$DOCKERHUB_USERNAME" | tr '[:upper:]' '[:lower:]')"
+          while IFS= read -r tag; do
+            tag="$(printf '%s' "$tag" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            [[ -n "$tag" ]] || continue
+            docker tag "${IMAGE_TAG}" "$tag"
+            docker push "$tag"
+          done <<< "$TAGS"
 
-          while IFS= read -r source; do
-            source="$(printf '%s' "$source" | tr -d '[:space:]')"
-            [[ -n "$source" ]] || continue
+  summary:
+    name: 镜像推送摘要
+    needs:
+      - push-ghcr
+      - push-dockerhub
+    if: always() && needs.build-image.result == 'success' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
 
-            tag="${source##*:}"
-            target="docker.io/${username}/lxgateway:${tag}"
-
-            echo "::group::Mirror ${source} -> ${target}"
-            docker buildx imagetools create --tag "$target" "$source"
-            echo "::endgroup::"
-          done <<< "$SOURCE_TAGS"
-
-      - name: Write image summary
+    steps:
+      - name: Write summary
         shell: bash
         run: |
           {
-            echo "### Docker image"
+            echo "### 镜像推送结果"
             echo ""
-            echo "- GHCR: \`${{ steps.image.outputs.name }}\`"
-            if [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]; then
-              echo "- Docker Hub: \`docker.io/${DOCKERHUB_USERNAME}/lxgateway\`"
-            else
-              echo "- Docker Hub: skipped (configure \`DOCKERHUB_USERNAME\` and \`DOCKERHUB_TOKEN\`)"
-            fi
+            echo "- GHCR: ${{ needs.push-ghcr.result }}"
+            echo "- Docker Hub: ${{ needs.push-dockerhub.result }}"
             echo ""
-            echo "Tags:"
-            echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
-            echo '```'
+            echo "Docker Hub 推送需要在仓库 Secrets 中配置 DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN。"
           } >> "$GITHUB_STEP_SUMMARY"

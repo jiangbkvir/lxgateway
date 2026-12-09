@@ -1,18 +1,15 @@
 services:
   lxgateway:
-    # 需要基于本地源码构建时取消注释，并保证当前目录有 Dockerfile
-    # build: .
-    image: ghcr.io/jiangbkvir/lxgateway:latest
+    image: docker.io/jiangbkvir/lxgateway:latest
     container_name: lxgateway
     restart: unless-stopped
     ports:
       - "9530:3000"
     environment:
-      # Dockerfile 已内置 TZ/PORT/DATA_DIR/MUSIC_SCRIPT_DIR，这里只保留需要覆盖的项。
-      # 必须监听 0.0.0.0，否则宿主机端口映射无法访问。
-      HOST: 0.0.0.0
+      # 反代或局域网访问时填写对外地址，用于生成客户端音源脚本。
+      PUBLIC_ORIGIN: http://<主机IP>:9530
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      # 可选：GitHub 未认证请求每 IP 限流 60 次/小时，配置后可稳定同步
+      # 可选：GitHub 未认证请求限流较严，配置后同步更稳定。
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       # 数据库、脚本快照、同步记录等全部落在 ./data

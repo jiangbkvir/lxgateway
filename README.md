@@ -5,7 +5,7 @@
 一个可自建的 LX Music 自定义源聚合服务。服务端定时拉取
 [`guoyue2010/lxmusic-`](https://github.com/guoyue2010/lxmusic-) 的最新 release，解压并识别其中的音源脚本；客户端只需导入一次随机音源地址，之后的音源更新、排序和故障切换都在服务端完成。
 
-> 当前仓库为私有仓库，待功能稳定后再评估是否开源。
+> 当前仓库为公共仓库，欢迎提交问题与改进建议。
 
 ## 特性
 
@@ -31,11 +31,7 @@
 
 ### 方式一：Docker 一行启动
 
-镜像发布在 GHCR。仓库当前为私有，拉取前需要先登录（公开后此步可省略）：
-
-```bash
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u <你的GitHub用户名> --password-stdin
-```
+镜像同时发布到 Docker Hub 与 GHCR，公共仓库无需登录即可拉取。默认使用 Docker Hub 镜像。
 
 ```bash
 mkdir -p data musicScript
@@ -46,7 +42,7 @@ docker run -d --name lxgateway --restart unless-stopped \
   -e GITHUB_TOKEN=${GITHUB_TOKEN:-} \
   -v "$PWD/data:/app/data" \
   -v "$PWD/musicScript:/app/data/musicScript" \
-  ghcr.io/jiangbkvir/lxgateway:latest
+  docker.io/jiangbkvir/lxgateway:latest
 ```
 
 ### 方式二：Docker Compose 编排
@@ -66,7 +62,7 @@ services:
   lxgateway:
     # 需要基于本地源码构建时取消注释，并保证当前目录有 Dockerfile
     # build: .
-    image: ghcr.io/jiangbkvir/lxgateway:latest
+    image: docker.io/jiangbkvir/lxgateway:latest
     container_name: lxgateway
     restart: unless-stopped
     ports:
@@ -194,18 +190,21 @@ musicScript/
 | `INIT_TIMEOUT_MS` | `5000` | 音源脚本初始化超时 |
 | `SESSION_TTL_HOURS` | `168` | 后台登录会话有效期 |
 
-## 镜像构建
+## CI 与镜像构建
 
 仓库内置 GitHub Actions 工作流 `.github/workflows/docker-publish.yml`：
 
-- Pull Request：安装依赖、运行测试、类型检查和后台构建。
-- 推送到 `main`：构建 `linux/amd64` 与 `linux/arm64` 镜像并推送 GHCR。
-- 推送 `v*.*.*` 标签：额外生成镜像版本标签。
-- 手动触发：在 Actions 页面运行 `Docker CI`。
+1. `verify`：安装依赖、运行测试、类型检查和生产依赖安全审计。
+2. `build-assets`：构建 Nuxt 管理后台并上传静态资源。
+3. `build-image`：下载后台静态资源，单次构建 `linux/amd64` 镜像并上传镜像产物。
+4. `push-ghcr` / `push-dockerhub`：复用同一镜像产物，并行推送到 GitHub Container Registry 和 Docker Hub。
+
+Pull Request 只执行验证与构建，不推送镜像。推送到 `main`、推送 `v*.*.*` 标签或手动触发时会推送镜像；标签构建会额外生成语义化版本标签。
 
 默认镜像地址：
 
 ```text
+docker.io/jiangbkvir/lxgateway:latest
 ghcr.io/jiangbkvir/lxgateway:latest
 ```
 
@@ -216,7 +215,7 @@ ghcr.io/jiangbkvir/lxgateway:latest
 | `DOCKERHUB_USERNAME` | Docker Hub 用户名，建议使用全小写 |
 | `DOCKERHUB_TOKEN` | Docker Hub Access Token，权限选择 `Read & Write` |
 
-配置完成后，工作流会把 GHCR 中同一组标签复制到 `docker.io/<DOCKERHUB_USERNAME>/lxgateway`，未配置时自动跳过 Docker Hub。
+配置完成后，两个目标会同时收到同一组镜像标签；未配置这些 Secret 时，Docker Hub 推送阶段会明确失败，GHCR 推送不受影响。
 
 本地构建：
 
