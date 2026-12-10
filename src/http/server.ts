@@ -1,5 +1,6 @@
 import http from 'node:http'
 import path from 'node:path'
+import fs from 'node:fs'
 import { config } from '../config/index.js'
 import {
   initialize,
@@ -14,6 +15,7 @@ import {
 import { generateSourceScript } from '../gateway/source-script.js'
 import { requestOrigin } from './origin.js'
 import { resolveMusicUrl } from '../gateway/resolver.js'
+import { resolveLyric, resolvePic } from '../gateway/metadata.js'
 import { handleAdminApi } from './admin.js'
 import { getSyncStatus, startScheduler } from '../lx/updater.js'
 import { handleMediaProxy } from '../gateway/media-proxy.js'
@@ -34,26 +36,90 @@ function safeStaticPath(root: string, relative: string): string | null {
   return target
 }
 
+const corsHeaders: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+}
+
+function accessLog(line: string): void {
+  const text = `${new Date().toISOString()} ${line}\n`
+  console.log(`[access] ${line}`)
+  try {
+    const target = path.join(config.dataDir, 'access.log')
+    fs.appendFileSync(target, text)
+    if (fs.statSync(target).size > 5 * 1024 * 1024) fs.truncateSync(target, 0)
+  } catch {}
+}
+
+function isPublicRoute(pathname: string, sourceToken?: string): boolean {
+  if (pathname === '/' || pathname === '/healthz') return true
+  if (!sourceToken) return false
+  const tokenRoute = `/${sourceToken}`
+  return pathname === tokenRoute ||
+    pathname === `${tokenRoute}/` ||
+    pathname === `${tokenRoute}.js` ||
+    pathname.startsWith(`${tokenRoute}/`)
+}
+
+// 部分客户端（如 LX Music 移动端）会把 body 再 JSON.stringify 一次，
+// 导致解析结果是字符串而不是对象，这里逐层解开。
+function parseJsonBody(raw: string): unknown {
+  let value: unknown = JSON.parse(raw.trim())
+  for (let depth = 0; depth < 3 && typeof value === 'string'; depth += 1) {
+    value = JSON.parse(value)
+  }
+  return value
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
   const pathname = url.pathname
+  const method = req.method ?? 'GET'
+  const agent = String(req.headers['user-agent'] ?? '').slice(0, 110)
+  const quiet = pathname === '/healthz' ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname.startsWith('/web/') ||
+    pathname.startsWith('/api/admin/')
+  if (!quiet) {
+    accessLog(`${method} ${pathname} ip=${clientAddress(req)} host=${String(req.headers.host ?? '')} origin=${String(req.headers.origin ?? '')} ct=${String(req.headers['content-type'] ?? '')} ua="${agent}"`)
+    res.on('close', () => {
+      if (!res.writableEnded) accessLog(`ABORT ${method} ${pathname} ip=${clientAddress(req)} ua="${agent}"`)
+    })
+  }
+  let publicRoute = false
   try {
     if (pathname === '/healthz') return json(res, 200, { code: 0, status: 'ok', ...getSyncStatus() })
 
     const state = await readState()
+    publicRoute = isPublicRoute(pathname, state.sourceToken ?? undefined)
+    if (req.method === 'OPTIONS' && isPublicRoute(pathname, state.sourceToken ?? undefined)) {
+      res.writeHead(204, corsHeaders)
+      return res.end()
+    }
     const sourceToken = state.sourceToken
     const tokenRoute = sourceToken ? `/${sourceToken}` : ''
-    const isTokenRoute = sourceToken && pathname === tokenRoute
+    const isTokenRoute = sourceToken && (
+      pathname === tokenRoute ||
+      pathname === `${tokenRoute}/` ||
+      pathname === `${tokenRoute}.js`
+    )
     const isLegacyRoute = pathname === '/source.js' && state.legacySourceRoute
     const origin = await requestOrigin(req, url)
     if ((isTokenRoute || isLegacyRoute) && req.method === 'GET') {
       const generated = await generateSourceScript(req, url)
       if (!generated) return json(res, 404, { code: 1, message: '音源地址不存在' })
       const script = generated.script
+      console.log(`[source] GET ${pathname} <- ${clientAddress(req)} ua="${String(req.headers['user-agent'] ?? '').slice(0, 80)}"`)
       res.writeHead(200, {
         'Content-Type': 'application/javascript; charset=utf-8',
         'Content-Length': Buffer.byteLength(script),
         'Cache-Control': 'no-cache',
+        'Content-Disposition': 'attachment; filename="lxgateway-source.js"',
+        'X-Content-Type-Options': 'nosniff',
+        ...corsHeaders,
       })
       return res.end(script)
     }
@@ -67,23 +133,49 @@ const server = http.createServer(async (req, res) => {
     const isResolveRoute = (tokenResolveRoute && pathname === tokenResolveRoute) ||
       (state.legacySourceRoute && pathname === '/api/resolve')
     if (isResolveRoute && req.method === 'POST') {
+      const resolveStarted = Date.now()
       const limited = rateLimit(`resolve:${clientAddress(req)}`, 240, 60_000)
       if (!limited.allowed) {
+        accessLog(`RATE-LIMIT ${pathname} ip=${clientAddress(req)}`)
         return json(res, 429, { code: 1, message: '请求过于频繁，请稍后再试' }, {
           'Retry-After': String(limited.retryAfter),
+          ...corsHeaders,
         })
       }
-      const body = asRecord(JSON.parse(await readBody(req)))
-      if (!isPlatform(body.source) || body.source === 'local' || body.action !== 'musicUrl') {
-        return json(res, 400, { code: 1, message: '不支持的请求' })
+      const rawBody = await readBody(req)
+      accessLog(`BODY ${pathname} ip=${clientAddress(req)} ${rawBody.slice(0, 400)}`)
+      let parsedBody: unknown
+      try {
+        parsedBody = parseJsonBody(rawBody)
+      } catch {
+        accessLog(`BAD-JSON ${pathname} ip=${clientAddress(req)}`)
+        return json(res, 400, { code: 1, message: '请求体不是合法 JSON' }, corsHeaders)
       }
-      const result = await resolveMusicUrl({
-        source: body.source,
-        action: String(body.action),
-        info: asRecord(body.info),
-        mediaBase: tokenRoute ? `${origin}${tokenRoute}/media` : null,
-      })
-      return json(res, result.code === 0 ? 200 : 502, result)
+      const body = asRecord(parsedBody)
+      const action = String(body.action)
+      console.log(`[resolve] ${String(body.source)} action=${action} type=${String(asRecord(body.info).type ?? '')} <- ${clientAddress(req)} ua="${String(req.headers['user-agent'] ?? '').slice(0, 80)}"`)
+      if (!isPlatform(body.source) || body.source === 'local' || !['musicUrl', 'lyric', 'pic'].includes(action)) {
+        accessLog(`REJECT ${pathname} ip=${clientAddress(req)} source=${String(body.source)} action=${String(body.action)}`)
+        return json(res, 400, { code: 1, message: '不支持的请求' }, corsHeaders)
+      }
+      const info = asRecord(body.info)
+      const result = action === 'musicUrl'
+        ? await resolveMusicUrl({
+            source: body.source,
+            action,
+            info,
+            mediaBase: tokenRoute ? `${origin}${tokenRoute}/media` : null,
+          })
+        : action === 'lyric'
+          ? await resolveLyric({ source: body.source, info })
+          : await resolvePic({ source: body.source, info })
+      console.log(`[resolve] ${String(body.source)} ${action} -> code=${result.code} ${result.code === 0 ? `ok${'provider' in result && result.provider ? ` via=${result.provider}` : ''}` : String(result.message ?? '')} ${Date.now() - resolveStarted}ms`)
+      accessLog(`RESULT ${pathname} ip=${clientAddress(req)} source=${String(body.source)} action=${action} code=${result.code} ${String(result.message ?? '').slice(0, 120)} ${Date.now() - resolveStarted}ms`)
+      return json(res, result.code === 0 ? 200 : 502, result, corsHeaders)
+    }
+    if (isResolveRoute) {
+      accessLog(`METHOD-NOT-ALLOWED ${pathname} method=${method} ip=${clientAddress(req)} ua="${agent}"`)
+      return json(res, 405, { code: 1, message: '解析接口只支持 POST' }, { ...corsHeaders, Allow: 'POST, OPTIONS' })
     }
 
     if (pathname.startsWith('/api/admin/')) return handleAdminApi(req, res, pathname)
@@ -114,12 +206,15 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { code: 1, message: 'Not Found' })
   } catch (error) {
     console.error('[server]', error)
-    return json(res, 500, { code: 1, message: errorMessage(error) })
+    return json(res, 500, { code: 1, message: errorMessage(error) }, publicRoute ? corsHeaders : undefined)
   }
 })
 
 server.requestTimeout = 120000
-server.headersTimeout = 125000
+// 默认 keepAliveTimeout 只有 5 秒，移动端复用连接时容易在服务端单方面关闭后
+// 收到 ECONNRESET（表现为 socket hang up）。这里放宽到 75 秒，headersTimeout 必须更大。
+server.keepAliveTimeout = 75000
+server.headersTimeout = 80000
 
 async function main() {
   resetStateCache()

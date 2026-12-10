@@ -7,8 +7,10 @@ services:
     ports:
       - "9530:3000"
     environment:
-      # 反代或局域网访问时填写对外地址，用于生成客户端音源脚本。
-      PUBLIC_ORIGIN: http://<主机IP>:9530
+      # PUBLIC_ORIGIN 默认留空：脚本地址按客户端实际访问的 Host 动态生成，
+      # 局域网 IP、端口变化或反向代理时都无需改配置。
+      # 仅在无法从请求推断时必须固定对外地址时再取消注释：
+      # PUBLIC_ORIGIN: http://<主机IP>:9530
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # 可选：GitHub 未认证请求限流较严，配置后同步更稳定。
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

@@ -43,9 +43,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build admin UI
-        run: npm run build:admin
-
       - name: Run tests
         run: npm test
 
@@ -54,13 +51,6 @@ jobs:
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
-
-      - name: Upload admin UI
-        uses: actions/upload-artifact@v4
-        with:
-          name: admin-ui
-          path: public/admin-ui
-          retention-days: 1
 
   build-assets:
     name: 2. 打包项目源码
@@ -77,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/source"
-          tar --exclude=.git --exclude=node_modules --exclude=.nuxt --exclude=.output --exclude=data --exclude=musicScript -cf "${RUNNER_TEMP}/source/project.tar" .
+          tar --exclude=.git --exclude=node_modules --exclude=data --exclude=musicScript -cf "${RUNNER_TEMP}/source/project.tar" .
 
       - name: Upload source archive
         uses: actions/upload-artifact@v4
@@ -106,12 +96,6 @@ jobs:
       - name: Extract source archive
         shell: bash
         run: tar -xf "${{ runner.temp }}/project.tar" -C "${{ github.workspace }}"
-
-      - name: Download admin UI
-        uses: actions/download-artifact@v4
-        with:
-          name: admin-ui
-          path: public/admin-ui
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

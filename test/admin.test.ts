@@ -94,24 +94,35 @@ test('admin static app is served below /admin with flat routing', async () => {
     const home = await fetch(`${baseUrl}/admin/`)
     assert.equal(home.status, 200)
     const html = await home.text()
-    assert.match(html, /\/admin\/assets\//)
+    assert.match(html, /\/admin\/app\.js/)
+    assert.match(html, /\/admin\/styles\.css/)
     assert.doesNotMatch(html, /\/web\/admin-ui\//)
-    assert.match(html, /baseURL:"\/admin\/"/)
 
     const nested = await fetch(`${baseUrl}/admin/sources`)
     assert.equal(nested.status, 200)
-    assert.match(await nested.text(), /id="__nuxt"/)
+    const nestedHtml = await nested.text()
+    assert.match(nestedHtml, /id="app"/)
+    assert.match(nestedHtml, /\/admin\/app\.js/)
 
-    const asset = html.match(/src="([^"]+\.js)"/)?.[1] ?? ''
-    assert.ok(asset)
-    const assetResponse = await fetch(`${baseUrl}${asset}`)
+    const assetResponse = await fetch(`${baseUrl}/admin/app.js`)
     assert.equal(assetResponse.status, 200)
     assert.match(assetResponse.headers.get('content-type') ?? '', /javascript/)
+    const appJs = await assetResponse.text()
+    assert.match(appJs, /下载音源 JS/)
+    assert.match(appJs, /音源脚本加密（混淆）/)
+    assert.match(appJs, /obfuscateSource/)
+    assert.match(appJs, /execCommand\('copy'\)/)
+    assert.match(appJs, /复制失败，请手动复制地址/)
 
-    const legacy = await fetch(`${baseUrl}/web/admin-ui/assets/${asset.split('/').pop()}`, {
+    const cssResponse = await fetch(`${baseUrl}/admin/styles.css`)
+    assert.equal(cssResponse.status, 200)
+    assert.match(cssResponse.headers.get('content-type') ?? '', /css/)
+
+    const legacy = await fetch(`${baseUrl}/web/admin-ui/app.js`, {
       redirect: 'manual',
     })
     assert.equal(legacy.status, 301)
+    assert.equal(legacy.headers.get('location'), '/admin/app.js')
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

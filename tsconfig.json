@@ -1,29 +1,27 @@
 {
-  "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "types": ["node"],
-    "module": "ESNext",
-    "moduleResolution": "Bundler"
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
   },
   "include": [
     "src/**/*.ts",
-    "admin/**/*.ts",
-    "admin/**/*.vue",
     "test/**/*.ts",
-    "scripts/**/*.ts",
-    "nuxt.config.ts",
-    ".nuxt/nuxt.d.ts",
-    ".nuxt/imports.d.ts",
     "typings/**/*.d.ts"
   ],
   "exclude": [
     "node_modules",
-    ".output",
-    "dist",
-    "public/admin-ui"
+    "public/admin-ui",
+    "data",
+    "musicScript"
   ]
 }

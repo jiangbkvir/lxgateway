@@ -14,10 +14,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY tsconfig.json ./
 COPY src ./src
-COPY scripts ./scripts
 COPY public ./public
 
-RUN mkdir -p /app/data /app/data/scripts /app/data/custom /app/data/musicScript /app/public/admin-ui
+RUN mkdir -p /app/data /app/data/scripts /app/data/custom /app/data/musicScript
 VOLUME ["/app/data"]
 EXPOSE 3000
 

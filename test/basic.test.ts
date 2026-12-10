@@ -99,3 +99,43 @@ test('zip entry names are decoded from raw UTF-8 or GBK bytes', async () => {
   const gbk = iconv.encode('V261208/优质/音源.js', 'gbk')
   assert.equal(decodeZipName(gbk, false), 'V261208/优质/音源.js')
 })
+
+test('proxy script forwards lyric and pic actions', async () => {
+  const script = buildProxyScript('http://localhost:3000', { resolveUrl: 'http://localhost:3000/random-token/api/resolve' })
+  type ResolveRequest = { source: string; action: string; info: unknown }
+  type Handler = (request: ResolveRequest) => Promise<unknown>
+  type Inited = { sources: Record<string, { actions: string[] }> }
+  let handler: Handler | null = null
+  let inited: Inited | null = null
+  const lx = {
+    EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+    on(name: string, next: Handler) { if (name === 'request') handler = next },
+    send(name: string, data: Inited) { if (name === 'inited') inited = data },
+    request(_url: string, options: { body: string }, callback: (error: Error | null, response: { statusCode: number; body: string }) => void) {
+      const body = JSON.parse(options.body) as { action: string }
+      const payload = body.action === 'lyric'
+        ? { code: 0, lyric: '[00:01.00]test', tlyric: 'translation' }
+        : body.action === 'pic'
+          ? { code: 0, url: 'https://example.com/cover.jpg' }
+          : { code: 0, url: 'https://example.com/song.mp3' }
+      callback(null, { statusCode: 200, body: JSON.stringify(payload) })
+    },
+  }
+  const sandbox = { globalThis: { lx }, lx }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(script, sandbox)
+  assert.ok(handler)
+  assert.ok(inited)
+  const initialized = inited as Inited
+  assert.ok(initialized.sources.kw.actions.includes('lyric'))
+  assert.ok(initialized.sources.kw.actions.includes('pic'))
+  const run = handler as Handler
+  const lyric = await run({ source: 'kw', action: 'lyric', info: {} }) as Record<string, unknown>
+  assert.deepEqual(JSON.parse(JSON.stringify(lyric)), {
+    lyric: '[00:01.00]test',
+    tlyric: 'translation',
+    rlyric: null,
+    lxlyric: null,
+  })
+  assert.equal(await run({ source: 'kw', action: 'pic', info: {} }), 'https://example.com/cover.jpg')
+})

@@ -15,6 +15,7 @@
 - **自动排序与故障切换**：按平台维护候选源，根据成功率、耗时和健康评分自动排序；失败自动冷却并切换下一个源。
 - **播放可用性探测**：解析结果先做 Range 小样本探测，识别网页、空响应和伪装成音频的内容，减少「接口成功但无法播放」。
 - **可选媒体代理**：由网关转发音频，处理 Referer、UA、Range 和防盗链限制。
+- **歌词与封面解析**：内置网易云、QQ、酷狗、酷我、咪咕的歌词与封面接口，其余平台自动用 QQ 音乐搜索兜底；客户端播放页可直接显示滚动歌词和专辑封面。
 - **自定义音源**：支持上传 LX 音源脚本，自定义源不会被自动同步任务删除。
 - **完整管理后台**：登录、音源管理、运行配置、同步日志、解析处理记录与过期清理。
 - **轻量部署**：Node.js + SQLite，Docker 一行启动或 Docker Compose 编排。
@@ -37,13 +38,14 @@
 mkdir -p data musicScript
 docker run -d --name lxgateway --restart unless-stopped \
   -p 9530:3000 \
-  -e PUBLIC_ORIGIN=http://<主机IP>:9530 \
   -e ADMIN_PASSWORD=lxgateway \
   -e GITHUB_TOKEN=${GITHUB_TOKEN:-} \
   -v "$PWD/data:/app/data" \
   -v "$PWD/musicScript:/app/data/musicScript" \
   jiangbkvir/lxgateway:latest
 ```
+
+音源脚本里的地址会按客户端实际访问的 `Host` 自动生成（例如手机访问 `http://192.168.1.119:9530/...`，脚本就使用该地址），无需设置 `PUBLIC_ORIGIN`。
 
 ### 方式二：Docker Compose 编排
 
@@ -70,8 +72,9 @@ services:
       - "9530:3000"
     environment:
       # Dockerfile 已内置 TZ/HOST/PORT/DATA_DIR/MUSIC_SCRIPT_DIR。
-      # 反代或局域网访问时建议填写对外可访问地址，用于生成客户端音源脚本。
-      PUBLIC_ORIGIN: http://<主机IP>:9530
+      # PUBLIC_ORIGIN 默认留空：脚本地址按客户端实际访问的 Host 动态生成。
+      # 仅当反代无法透传 Host、必须固定对外地址时才取消注释：
+      # PUBLIC_ORIGIN: http://<主机IP>:9530
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
@@ -153,7 +156,9 @@ musicScript/
 
 - 管理地址固定为 `/admin/`，菜单导航包含「概览、音源管理、更新管理、处理记录、运行配置」。
 - 音源管理页通过单选按钮切换平台，类型筛选区分自动导入与自定义音源。
-- 后台由 Nuxt 3 + Element Plus 实现，深色固定侧栏，移动端抽屉菜单。
+- 后台为后端直接托管的纯静态页面（`public/admin-ui/`），无需前端构建；深色固定侧栏，移动端抽屉菜单。
+- 概览页支持一键复制音源地址、下载音源 JS 与更换路由；复制在不支持剪贴板 API 的环境下会自动降级，仍失败时可手动选中地址。
+- 「运行配置」中的「音源脚本加密（混淆）」开关直接控制 `obfuscateSource`，关闭后输出明文脚本便于排查。
 - 登录使用 HttpOnly Cookie，后台管理接口支持 CSRF 校验；会话状态保存在 SQLite。
 
 ## 运行时配置
@@ -183,7 +188,7 @@ musicScript/
 | --- | --- | --- |
 | `HOST` | Docker: `0.0.0.0` / 本地: `127.0.0.1` | 监听地址；Docker 镜像已内置 `0.0.0.0` |
 | `PORT` | `3000` | 监听端口 |
-| `PUBLIC_ORIGIN` | 空 | 对外访问地址，如 `https://music.example.com`；设置后音源脚本固定使用该地址，推荐反代场景配置 |
+| `PUBLIC_ORIGIN` | 空 | 可选。留空时音源脚本地址按客户端请求的 `Host`（反代场景配合 `TRUST_PROXY` 读取 `X-Forwarded-Host/Proto`）动态推断；仅需固定对外地址时设置，如 `https://music.example.com` |
 | `TRUST_PROXY` | 空 | 仅信任可信反代时设为 `true`；开启后限流读取 `X-Forwarded-For`，生成脚本读取 `X-Forwarded-Proto/Host` |
 | `ADMIN_PASSWORD` | `lxgateway` | 首次初始化管理员 `lxgateway` 的密码；已有管理员后不覆盖 |
 | `GITHUB_TOKEN` | 空 | 可选，GitHub 未认证请求每 IP 限流 60 次/小时，配置后同步更稳定 |
@@ -196,9 +201,9 @@ musicScript/
 
 仓库内置 GitHub Actions 工作流 `.github/workflows/docker-publish.yml`：
 
-1. `verify`：构建 Nuxt 管理后台，运行测试、类型检查和生产依赖安全审计，并上传静态资源。
+1. `verify`：运行测试、类型检查和生产依赖安全审计。
 2. `build-assets`：打包项目源码产物。
-3. `build-image`：下载后台静态资源，单次构建 `linux/amd64` 镜像并上传镜像产物。
+3. `build-image`：单次构建 `linux/amd64` 镜像并上传镜像产物。
 4. `push-ghcr` / `push-dockerhub`：复用同一镜像产物，并行推送到 GitHub Container Registry 和 Docker Hub。
 
 Pull Request 只执行验证与构建，不推送镜像。推送到 `main`、推送 `v*.*.*` 标签或手动触发时会推送镜像；标签构建会额外生成语义化版本标签。
@@ -234,11 +239,10 @@ cp .env.example .env
 npm start         # tsx 直接运行 src/http/server.ts
 npm run dev       # tsx watch 热重载
 npm test          # node:test + tsx
-npm run typecheck # nuxt prepare + vue-tsc
-npm run build:admin
+npm run typecheck # tsc --noEmit
 ```
 
-项目使用 TypeScript：后端源码在 `src/**/*.ts`，前端页面和组合式函数为 TS，测试为 `test/**/*.ts`，LX 音源 fixture 仍保留 `.js` 供 vm 直接执行。
+项目使用 TypeScript：后端源码在 `src/**/*.ts`，测试为 `test/**/*.ts`，LX 音源 fixture 仍保留 `.js` 供 vm 直接执行；管理后台为原生 HTML/CSS/JS，无需编译。
 
 ### 目录结构
 
@@ -250,11 +254,9 @@ src/
 ├── lx/           # LX 脚本运行时、release 同步更新器、脚本命名规则
 ├── store/        # SQLite 存储、状态、记录与迁移
 └── types.ts      # 后端共享类型
-admin/            # Nuxt 管理后台源码（页面、布局、组件、组合式函数）
-public/           # 固定入口页与构建后的管理后台静态资源
+public/           # 固定入口页与 admin-ui 静态管理后台源码
 typings/          # 第三方模块类型声明
 test/             # node:test 测试与脚本 fixture
-scripts/          # 构建辅助脚本
 data/             # 运行时数据（SQLite、脚本快照、自定义音源）
 musicScript/      # 下载音源的持久化脚本目录
 ```
@@ -267,7 +269,7 @@ musicScript/      # 下载音源的持久化脚本目录
 - [LX 自定义源开发规范](https://lxmusic.toside.cn/desktop/custom-source)：代理脚本、`EVENT_NAMES` 与请求协议的参考。
 - [guoyue2010/lxmusic-](https://github.com/guoyue2010/lxmusic-)：默认自动同步的上游音源 release 仓库。
 - 所有上游音源脚本的作者与维护者。本项目只负责调度、探测、故障切换和转发，音源脚本及其接口的版权与可用性归原作者所有。
-- 技术栈：[Nuxt](https://nuxt.com/)、[Vue](https://vuejs.org/)、[Element Plus](https://element-plus.org/)、[Node.js](https://nodejs.org/)、[yauzl](https://github.com/thejoshwolfe/yauzl)、[iconv-lite](https://github.com/ashtuchkin/iconv-lite)、[javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator)。
+- 技术栈：[Node.js](https://nodejs.org/) + TypeScript/tsx + 原生 HTTP + `node:sqlite`，管理后台为原生 HTML/CSS/JS；依赖 [yauzl](https://github.com/thejoshwolfe/yauzl)、[iconv-lite](https://github.com/ashtuchkin/iconv-lite)、[javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator)。
 
 感谢以上项目与作者的开源工作。如果上游仓库作者不希望被聚合，请联系删除相关默认配置。
 

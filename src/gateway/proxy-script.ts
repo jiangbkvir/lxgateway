@@ -22,7 +22,7 @@ function buildBody(baseUrl: string, options: ProxyScriptOptions = {}): string {
   const sources = Object.fromEntries(platformOrder.filter(platform => platform !== 'local').map(platform => [platform, {
     name: `聚合网关 · ${platformLabels[platform] ?? platform.toUpperCase()}`,
     type: 'music',
-    actions: ['musicUrl'],
+    actions: ['musicUrl', 'lyric', 'pic'],
     qualitys: standardQualitys,
   }]))
   return `
@@ -60,7 +60,7 @@ const resolveGatewayUrl = () => {
 const SOURCES = ${JSON.stringify(sources, null, 2)}
 
 const httpRequest = (url, options) => new Promise((resolve, reject) => {
-  request(url, { ...options, timeout: options.timeout ?? 20000 }, (err, resp) => {
+  request(url, { ...options, timeout: options.timeout ?? 30000 }, (err, resp) => {
     if (err) return reject(err)
     if (!resp || (resp.statusCode && (resp.statusCode < 200 || resp.statusCode >= 300))) {
       return reject(new Error('网关请求失败：' + (resp?.statusCode ?? 'unknown')))
@@ -70,7 +70,7 @@ const httpRequest = (url, options) => new Promise((resolve, reject) => {
 })
 
 on(EVENT_NAMES.request, ({ source, action, info }) => {
-  if (action !== 'musicUrl') return Promise.reject(new Error('不支持的操作：' + action))
+  if (!['musicUrl', 'lyric', 'pic'].includes(action)) return Promise.reject(new Error('不支持的操作：' + action))
   if (!SOURCES[source]) return Promise.reject(new Error('不支持的平台：' + source))
   return httpRequest(resolveGatewayUrl(), {
     method: 'POST',
@@ -81,10 +81,22 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
     if (typeof body === 'string') {
       try { body = JSON.parse(body) } catch { throw new Error('网关返回格式错误') }
     }
-    if (!body || body.code !== 0 || typeof body.url !== 'string' || !/^https?:/.test(body.url)) {
+    if (!body || body.code !== 0) {
       throw new Error(body?.message || '未找到可用播放地址')
     }
-    return body.url
+    if (action === 'musicUrl') {
+      if (typeof body.url !== 'string' || !/^https?:/.test(body.url)) throw new Error(body.message || '未找到可用播放地址')
+      return body.url
+    }
+    if (action === 'pic') {
+      return typeof body.url === 'string' ? body.url : ''
+    }
+    return {
+      lyric: typeof body.lyric === 'string' ? body.lyric : '',
+      tlyric: typeof body.tlyric === 'string' ? body.tlyric : null,
+      rlyric: typeof body.rlyric === 'string' ? body.rlyric : null,
+      lxlyric: typeof body.lxlyric === 'string' ? body.lxlyric : null,
+    }
   })
 })
 
