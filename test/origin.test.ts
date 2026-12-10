@@ -163,6 +163,52 @@ test('saved source origin is used for generated gateway urls and survives route 
   }
 })
 
+test('public forwarded host wins over stale saved origin and referer', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-origin-dynamic-'))
+  const port = 40400 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: 'test-password' },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const { cookie, csrf } = await login(baseUrl, 'test-password')
+    const headers = { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }
+    const saveResponse = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ sourceOrigin: 'http://192.168.1.119:3000' }),
+    })
+    assert.equal(saveResponse.status, 200)
+
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(typeof token === 'string' && token)
+
+    const sourceResponse = await fetch(`${baseUrl}/${token}`, {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'gateway.example.com:8888',
+        Referer: 'https://lx.example.com:8888/#view=search',
+      },
+    })
+    assert.equal(sourceResponse.status, 200)
+    const sourceScript = await sourceResponse.text()
+    assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
+    assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
+    assert.doesNotMatch(sourceScript, /192\.168\.1\.119:3000/)
+    assert.doesNotMatch(sourceScript, /lx\.example\.com/)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
 test('proxy script keeps the browser entry port when the server origin has none', async () => {
   const { buildProxyScript } = await import('../src/gateway/proxy-script.js')
   const script = buildProxyScript('https://gateway.example.com', {

@@ -139,3 +139,55 @@ test('proxy script forwards lyric and pic actions', async () => {
   })
   assert.equal(await run({ source: 'kw', action: 'pic', info: {} }), 'https://example.com/cover.jpg')
 })
+
+test('proxy script follows the real script origin instead of the configured protocol', async () => {
+  const { buildProxyScript } = await import('../src/gateway/proxy-script.js')
+  const script = buildProxyScript('https://gateway.example.com:8888', {
+    resolveUrl: 'https://gateway.example.com:8888/token/api/resolve',
+  })
+  let capturedUrl = ''
+  let handler: ((request: unknown) => Promise<string>) | null = null
+  const lx = {
+    EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+    on(name: string, fn: (request: unknown) => Promise<string>) { if (name === 'request') handler = fn },
+    send() {},
+    request(url: string, _options: unknown, callback: (error: Error | null, response: { statusCode: number; body: string }) => void) {
+      capturedUrl = url
+      callback(null, { statusCode: 200, body: JSON.stringify({ code: 0, url: '//cdn.example.com/song.mp3' }) })
+    },
+  }
+  const document = { currentScript: { src: 'http://gateway.example.com:9530/token' } }
+  const location = { href: 'http://gateway.example.com:9530/token' }
+  const sandbox = { globalThis: { lx, document, location }, lx, document, location, URL }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(script, sandbox)
+  assert.ok(handler)
+  const result = await (handler as (request: unknown) => Promise<string>)({ source: 'kw', action: 'musicUrl', info: {} })
+  assert.equal(capturedUrl, 'http://gateway.example.com:9530/token/api/resolve')
+  assert.equal(result, 'http://cdn.example.com/song.mp3')
+})
+
+test('proxy script keeps the gateway url when running inside another web app', async () => {
+  const { buildProxyScript } = await import('../src/gateway/proxy-script.js')
+  const script = buildProxyScript('https://gateway.example.com:8888', {
+    resolveUrl: 'https://gateway.example.com:8888/token/api/resolve',
+  })
+  let capturedUrl = ''
+  let handler: ((request: unknown) => Promise<string>) | null = null
+  const lx = {
+    EVENT_NAMES: { inited: 'inited', request: 'request', updateAlert: 'updateAlert' },
+    on(name: string, fn: (request: unknown) => Promise<string>) { if (name === 'request') handler = fn },
+    send() {},
+    request(url: string, _options: unknown, callback: (error: Error | null, response: { statusCode: number; body: string }) => void) {
+      capturedUrl = url
+      callback(null, { statusCode: 200, body: JSON.stringify({ code: 0, url: 'https://cdn.example.com/song.mp3' }) })
+    },
+  }
+  const location = { href: 'https://lx.example.com:8888/#view=search' }
+  const sandbox = { globalThis: { lx, location }, lx, location, URL }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(script, sandbox)
+  assert.ok(handler)
+  await (handler as (request: unknown) => Promise<string>)({ source: 'kw', action: 'musicUrl', info: {} })
+  assert.equal(capturedUrl, 'https://gateway.example.com:8888/token/api/resolve')
+})

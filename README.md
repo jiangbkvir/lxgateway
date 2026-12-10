@@ -171,6 +171,7 @@ musicScript/
 | `syncOnStart` | `true` | 启动时立即同步 |
 | `githubApiUrl` | `https://api.github.com/repos/guoyue2010/lxmusic-` | 上游仓库 API 地址，固定不可修改 |
 | `githubToken` | 空（首次启动读取 `GITHUB_TOKEN` 环境变量） | GitHub 个人访问令牌，用于提升 release API 配额；保存后同步立即使用，接口只返回掩码 |
+| `sourceOrigin` | 空 | 可选兜底地址。留空时按每次请求实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或回环地址被访问时才填写，例如 `https://music.example.com:8888` |
 | `downloadProxyTemplate` | 8 个常用代理 | 下载代理，一行一个，支持 `{url}` 占位符，失败时按顺序轮询 |
 | `cacheTtlSeconds` | `120` | 播放地址缓存时间 |
 | `verifyPlayback` | `true` | 兼容旧配置；播放探测已强制开启且无法关闭。服务端会读取真实音频字节，伪装成 `audio/*` 的 JSON/HTML 会被判失败并自动切换 |
@@ -188,8 +189,8 @@ musicScript/
 | --- | --- | --- |
 | `HOST` | Docker: `0.0.0.0` / 本地: `127.0.0.1` | 监听地址；Docker 镜像已内置 `0.0.0.0` |
 | `PORT` | `3000` | 监听端口 |
-| `PUBLIC_ORIGIN` | 空 | 可选。留空时音源脚本地址按客户端请求的 `Host`（反代场景配合 `TRUST_PROXY` 读取 `X-Forwarded-Host/Proto`）动态推断；仅需固定对外地址时设置，如 `https://music.example.com` |
-| `TRUST_PROXY` | 空 | 仅信任可信反代时设为 `true`；开启后限流读取 `X-Forwarded-For`，生成脚本读取 `X-Forwarded-Proto/Host` |
+| `PUBLIC_ORIGIN` | 空 | 可选。留空时音源脚本与解析地址按客户端请求的 `Host` / `X-Forwarded-Host` / `X-Forwarded-Proto` 动态推断；仅在必须固定对外地址时设置，如 `https://music.example.com` |
+| `TRUST_PROXY` | 空 | 仅信任可信反代时设为 `true`；开启后限流读取 `X-Forwarded-For`。生成地址会直接采用反代透传的 `X-Forwarded-Proto/Host`，无需开启此项 |
 | `ADMIN_PASSWORD` | `lxgateway` | 首次初始化管理员 `lxgateway` 的密码；已有管理员后不覆盖 |
 | `GITHUB_TOKEN` | 空 | 可选，GitHub 未认证请求每 IP 限流 60 次/小时，配置后同步更稳定 |
 | `DATA_DIR` | `./data` | 数据目录，Docker 中为 `/app/data` |

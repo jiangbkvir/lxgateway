@@ -16,9 +16,18 @@ function buildHeader(origin: string): string {
 `
 }
 
+function routePathOf(resolveUrl: string): string {
+  try {
+    return new URL(resolveUrl).pathname.replace(/\/api\/resolve$/, '') || '/'
+  } catch {
+    return ''
+  }
+}
+
 function buildBody(baseUrl: string, options: ProxyScriptOptions = {}): string {
   const origin = baseUrl.replace(/\/$/, '')
   const resolveUrl = options.resolveUrl ?? `${origin}/api/resolve`
+  const routePath = routePathOf(resolveUrl)
   const sources = Object.fromEntries(platformOrder.filter(platform => platform !== 'local').map(platform => [platform, {
     name: `聚合网关 · ${platformLabels[platform] ?? platform.toUpperCase()}`,
     type: 'music',
@@ -28,34 +37,48 @@ function buildBody(baseUrl: string, options: ProxyScriptOptions = {}): string {
   return `
 const { EVENT_NAMES, request, on, send } = globalThis.lx
 const GATEWAY_URL = ${JSON.stringify(resolveUrl)}
-const scriptBaseUrl = (() => {
+const GATEWAY_ROUTE = ${JSON.stringify(routePath)}
+const scriptUrlOrigin = (() => {
   try {
     const scriptUrl = globalThis.document?.currentScript?.src
-    if (scriptUrl) {
-      const url = new URL(scriptUrl)
-      if (url.port) return url.origin
-    }
-    const pageUrl = globalThis.location?.href
-    if (pageUrl) {
-      const url = new URL(pageUrl)
-      if (url.port) return url.origin
-    }
-    return globalThis.location?.origin
+    if (!scriptUrl) return ''
+    const url = new URL(scriptUrl)
+    return /^https?:$/.test(url.protocol) ? url.origin : ''
   } catch {
-    return globalThis.location?.origin
+    return ''
   }
-})() || ${JSON.stringify(origin)}
+})()
+const pageUrlOrigin = (() => {
+  try {
+    const pageUrl = globalThis.location?.href
+    if (!pageUrl) return ''
+    const url = new URL(pageUrl)
+    if (!/^https?:$/.test(url.protocol)) return ''
+    if (GATEWAY_ROUTE && url.pathname !== GATEWAY_ROUTE && !url.pathname.startsWith(GATEWAY_ROUTE + '/')) return ''
+    return url.origin
+  } catch {
+    return ''
+  }
+})()
+const scriptBaseUrl = scriptUrlOrigin || pageUrlOrigin || ${JSON.stringify(origin)}
 const resolveGatewayUrl = () => {
   try {
     const base = new URL(scriptBaseUrl)
+    if (!/^https?:$/.test(base.protocol)) return GATEWAY_URL
     const configured = new URL(${JSON.stringify(resolveUrl)})
-    if (configured.hostname === base.hostname && configured.protocol === base.protocol) {
-      if (base.port) configured.port = base.port
-    }
-    return configured.href
+    return new URL(configured.pathname + configured.search, base.origin).href
   } catch {
     return GATEWAY_URL
   }
+}
+const normalizeUrl = (value) => {
+  if (typeof value !== 'string') return ''
+  const url = value.trim()
+  if (!url) return ''
+  if (url.startsWith('//')) {
+    try { return new URL(url, scriptBaseUrl || GATEWAY_URL).href } catch { return url }
+  }
+  return url
 }
 const SOURCES = ${JSON.stringify(sources, null, 2)}
 
@@ -85,11 +108,12 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
       throw new Error(body?.message || '未找到可用播放地址')
     }
     if (action === 'musicUrl') {
-      if (typeof body.url !== 'string' || !/^https?:/.test(body.url)) throw new Error(body.message || '未找到可用播放地址')
-      return body.url
+      const url = normalizeUrl(body.url)
+      if (!url) throw new Error(body.message || '未找到可用播放地址')
+      return url
     }
     if (action === 'pic') {
-      return typeof body.url === 'string' ? body.url : ''
+      return normalizeUrl(body.url)
     }
     return {
       lyric: typeof body.lyric === 'string' ? body.lyric : '',

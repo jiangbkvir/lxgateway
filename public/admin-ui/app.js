@@ -205,11 +205,8 @@
     const data = await apiFetch('/api/admin/runtime');
     if (data && data.code === 0) {
       const cfg = Object.assign({}, data.config || {});
-      if (!cfg.sourceOrigin) {
-        if (state.sourceOrigin) cfg.sourceOrigin = state.sourceOrigin;
-        else if (state.sourceUrl) { try { cfg.sourceOrigin = new URL(state.sourceUrl).origin; } catch { cfg.sourceOrigin = ''; } }
-        else cfg.sourceOrigin = window.location.origin;
-      }
+      // 留空表示按每次请求动态推断，不再用当前浏览器地址预填，避免把临时地址写进数据库。
+      if (!cfg.sourceOrigin) cfg.sourceOrigin = '';
       state.configDraft = cfg;
       state.configMeta = {
         downloadProxyPresets: Array.isArray(data.downloadProxyPresets) ? data.downloadProxyPresets : [],
@@ -1147,7 +1144,7 @@
     verifyPlayback: '已强制开启：返回地址前会读取真实音频字节，过滤网页/JSON 伪装的 audio/*、空响应、403/404 等“假成功”；历史配置开关仅保留兼容。',
     verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
     cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
-    sourceOrigin: '客户端实际访问网关的协议、域名和端口，例如 https://example.com:8888。留空时自动从当前请求推断；设置后生成音源脚本和解析地址都使用这里的值，不包含随机路由。',
+    sourceOrigin: '可选兜底地址。留空时每次请求都按实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或 127.0.0.1 被访问（反代未透传 Host）时，才填写对外地址，例如 https://example.com:8888。',
     obfuscateSource: '开启后音源 JS 主体会被混淆，LX 元数据注释仍保持明文；关闭后直接输出明文脚本，方便检查请求地址。',
     mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
     autoRank: '服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
@@ -1672,7 +1669,6 @@
     } finally {
       state.pageLoading = false;
       render();
-      if (state.loggedIn && !state.sourceOrigin) await maybePromptSourceOrigin();
     }
   }
 
