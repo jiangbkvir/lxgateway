@@ -64,6 +64,12 @@ code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monosp
 .hero-url { display:flex; align-items:center; gap:8px; max-width:900px; margin-top:18px; padding:7px; border:1px solid rgba(255,255,255,0.26); border-radius:11px; background: rgba(9,13,35,0.3); flex-wrap:wrap; }
 .hero-url code { flex:1; min-width:180px; overflow:auto; padding:6px 8px; color:#fff; white-space:nowrap; font-size:12px; outline:none; }
 .hero-url code.selecting { background: rgba(255,255,255,0.14); border-radius:6px; }
+.hero-name { display:flex; align-items:center; gap:8px; max-width:900px; margin-top:16px; flex-wrap:wrap; }
+.hero-name label { color: rgba(255,255,255,0.72); font-size:12px; white-space:nowrap; }
+.hero-name input { flex:1; min-width:180px; height:34px; padding:0 10px; border:1px solid rgba(255,255,255,0.26); border-radius:8px; background: rgba(9,13,35,0.3); color:#fff; font-size:13px; outline:none; }
+.hero-name input::placeholder { color: rgba(255,255,255,0.45); }
+.hero-name input:focus { border-color: rgba(255,255,255,0.55); background: rgba(9,13,35,0.45); }
+.hero-name-hint { max-width:900px; margin-top:6px; color: rgba(255,255,255,0.58); font-size:11px; }
 
 .grid-4 { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:16px; }
 .grid-2 { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:16px; }

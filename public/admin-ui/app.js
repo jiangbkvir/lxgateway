@@ -335,6 +335,29 @@
     }
   }
 
+  async function doSaveSourceName() {
+    const input = document.getElementById('overview-source-name');
+    if (!input) return;
+    const value = String(input.value || '').trim();
+    if (!value) { toast('音源名称不能为空', 'error'); input.focus(); return; }
+    const btn = document.getElementById('btn-save-source-name');
+    if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+    try {
+      const result = await apiFetch('/api/admin/runtime', { method:'PUT', body:{ sourceName: value } });
+      if (result.code === 0) {
+        toast('音源名称已保存，重新下载或导入脚本后生效', 'success');
+        await refreshBase();
+        render();
+      } else {
+        toast(result.message || '保存失败', 'error');
+        if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+      }
+    } catch (e) {
+      toast('保存失败：' + (e && e.message ? e.message : e), 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+    }
+  }
+
   async function doDownloadSource() {
     if (!state.sourceUrl) return;
     try {
@@ -576,7 +599,6 @@
     return {
       syncIntervalHours: num('cfg-syncIntervalHours', 6),
       syncOnStart: bool('cfg-syncOnStart'),
-      sourceName: str('cfg-sourceName').trim(),
       sourceOrigin: str('cfg-sourceOrigin').trim(),
       obfuscateSource: bool('cfg-obfuscateSource'),
       cacheTtlSeconds: num('cfg-cacheTtlSeconds', 120),
@@ -752,6 +774,12 @@
           <span class="tag tag-success">运行中</span>
           <h2>一个固定地址，持续使用最新音源</h2>
           <p>客户端只需导入一次下方随机地址，服务端自动同步 release、动态排名并执行故障切换。</p>
+          <div class="hero-name">
+            <label for="overview-source-name">音源名称</label>
+            <input id="overview-source-name" value="${esc(cfg.sourceName || 'LX 音源聚合网关')}" maxlength="80" placeholder="例如：家中网关">
+            <button class="btn btn-sm" id="btn-save-source-name">保存</button>
+          </div>
+          <div class="hero-name-hint">部署多台网关时请分别改成不同名称，避免客户端把同名音源判为重复。</div>
           <div class="hero-url">
             <code data-source-address tabindex="0" title="点击可手动选择">${esc(source || '正在获取音源地址…')}</code>
             <button class="btn btn-primary btn-sm" id="btn-copy" ${!source?'disabled':''}>复制</button>
@@ -1145,7 +1173,6 @@
     verifyPlayback: '已强制开启：返回地址前会读取真实音频字节，过滤网页/JSON 伪装的 audio/*、空响应、403/404 等“假成功”；历史配置开关仅保留兼容。',
     verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
     cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
-    sourceName: '显示在 LX 客户端音源列表里的名称，也会写入脚本的 @name。部署多台网关时请分别改成不同名称，避免客户端把同名音源当成重复项。',
     sourceOrigin: '可选兜底地址。留空时每次请求都按实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或 127.0.0.1 被访问（反代未透传 Host）时，才填写对外地址，例如 https://example.com:8888。',
     obfuscateSource: '开启后音源 JS 主体会被混淆，LX 元数据注释仍保持明文；关闭后直接输出明文脚本，方便检查请求地址。',
     mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
@@ -1185,11 +1212,6 @@
         </div>
         <div class="card-body">
           <div class="form-grid">
-            <div class="form-item full">
-              <label class="form-label" for="cfg-sourceName">音源名称</label>
-              <input class="input" id="cfg-sourceName" value="${esc(val('sourceName','LX 音源聚合网关'))}" maxlength="80" placeholder="例如：家中网关">
-              <div class="form-hint">${esc(CONFIG_HELP.sourceName)}</div>
-            </div>
             <div class="form-item full">
               <label class="form-label" for="cfg-sourceOrigin">访问来源地址</label>
               <input class="input" id="cfg-sourceOrigin" value="${esc(val('sourceOrigin',''))}" placeholder="留空自动识别，例如：https://example.com:8888">
@@ -1507,6 +1529,12 @@
     if (cpM) cpM.addEventListener('click', doChangePassword);
 
     // overview
+    const saveNameBtn = document.getElementById('btn-save-source-name');
+    if (saveNameBtn) saveNameBtn.addEventListener('click', doSaveSourceName);
+    const nameInput = document.getElementById('overview-source-name');
+    if (nameInput) nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); void doSaveSourceName(); }
+    });
     const copyBtn = document.getElementById('btn-copy');
     if (copyBtn) copyBtn.addEventListener('click', doCopyAddress);
     const dlBtn = document.getElementById('btn-download-js');
