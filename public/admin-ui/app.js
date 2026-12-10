@@ -21,6 +21,8 @@
     records: [],
     runtime: null,
     sourceUrl: '',
+    lanSourceUrl: '',
+    lanOrigin: '',
     sourceRoute: '',
     sourceOrigin: '',
     loading: false,
@@ -171,6 +173,8 @@
       state.runtime = overview.config || {};
       state.sourceRoute = overview.sourceRoute || '';
       state.sourceUrl = overview.sourceUrl || '';
+      state.lanSourceUrl = overview.lanSourceUrl || '';
+      state.lanOrigin = overview.lanOrigin || '';
       state.sourceOrigin = (overview.config && overview.config.sourceOrigin) || '';
     }
     if (sources && sources.code === 0) {
@@ -331,6 +335,26 @@
       toast('音源地址已复制', 'success');
     } else {
       selectAddressText();
+      toast('复制失败，请手动复制地址', 'error');
+    }
+  }
+
+  async function doCopyLanAddress() {
+    const addr = state.lanSourceUrl || '';
+    if (!addr) return;
+    const ok = await copyText(addr);
+    if (ok) {
+      toast('局域网音源地址已复制', 'success');
+    } else {
+      const el = document.querySelector('[data-lan-source-address]');
+      if (el) {
+        el.classList.add('selecting');
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
       toast('复制失败，请手动复制地址', 'error');
     }
   }
@@ -600,6 +624,7 @@
       syncIntervalHours: num('cfg-syncIntervalHours', 6),
       syncOnStart: bool('cfg-syncOnStart'),
       sourceOrigin: str('cfg-sourceOrigin').trim(),
+      lanOrigin: str('cfg-lanOrigin').trim(),
       obfuscateSource: bool('cfg-obfuscateSource'),
       cacheTtlSeconds: num('cfg-cacheTtlSeconds', 120),
       verifyPlayback: bool('cfg-verifyPlayback'),
@@ -655,6 +680,29 @@
   function doUseSavedOrigin() {
     if (!state.configDraft) state.configDraft = {};
     state.configDraft.sourceOrigin = state.sourceOrigin || '';
+    render();
+  }
+  function isLanLocation(value) {
+    try {
+      const name = new URL(value).hostname;
+      return /^10\./.test(name) || /^192\.168\./.test(name) || /^172\.(1[6-9]|2\d|3[01])\./.test(name);
+    } catch {
+      return false;
+    }
+  }
+  function doUseCurrentLan() {
+    if (!state.configDraft) state.configDraft = {};
+    const origin = window.location.origin;
+    if (!isLanLocation(origin)) {
+      toast('当前页面不是局域网地址，请先用 http://<宿主机IP>:<端口>/admin 打开后台', 'error');
+      return;
+    }
+    state.configDraft.lanOrigin = origin;
+    render();
+  }
+  function doClearLan() {
+    if (!state.configDraft) state.configDraft = {};
+    state.configDraft.lanOrigin = '';
     render();
   }
   function doFillProxyPresets() {
@@ -765,6 +813,7 @@
     const cfg = o.config || {};
     const sync = o.sync || {};
     const source = state.sourceUrl || '';
+    const lanSource = state.lanSourceUrl || '';
     const syncing = !!(sync.syncing || sync.running);
     const cacheEntries = (o.cache && o.cache.entries) != null ? o.cache.entries : 0;
     return `
@@ -786,6 +835,14 @@
             <button class="btn btn-sm" id="btn-download-js" ${!source?'disabled':''}>下载音源 JS</button>
             <button class="btn btn-sm" id="btn-rotate">更换路由</button>
           </div>
+          ${lanSource ? `
+          <div class="hero-url hero-url-lan">
+            <span class="hero-url-tag">局域网</span>
+            <code data-lan-source-address tabindex="0" title="点击可手动选择">${esc(lanSource)}</code>
+            <button class="btn btn-sm" id="btn-copy-lan">复制</button>
+          </div>
+          <div class="hero-name-hint">LX 网页版等由服务器/容器发起的在线导入请用这条局域网地址：容器默认只有 IPv4，公网 IPv6 域名无法访问。</div>` : `
+          <div class="hero-name-hint">若要在 LX 网页版里在线导入，请先在局域网内用 <code>http://&lt;宿主机IP&gt;:&lt;映射端口&gt;/admin</code> 打开一次后台，系统会自动记录局域网导入地址。</div>`}
         </div>
       </div>
 
@@ -1174,6 +1231,7 @@
     verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
     cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
     sourceOrigin: '可选兜底地址。留空时按实际访问的协议、域名和端口动态生成；反代未透传端口时，会从后台访问地址自动记住同域名端口。仅当网关只能通过容器内网或 127.0.0.1 被访问时才需要手动填写，例如 https://example.com:8888。',
+    lanOrigin: '可选。供 LX 网页版等由服务器/容器发起导入的场景使用，例如 http://192.168.1.119:9530。留空时，用局域网 IP 打开一次后台会自动记录。容器默认没有 IPv6，因此公网 IPv6 域名在容器内无法导入。',
     obfuscateSource: '开启后音源 JS 主体会被混淆，LX 元数据注释仍保持明文；关闭后直接输出明文脚本，方便检查请求地址。',
     mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
     autoRank: '服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
@@ -1220,6 +1278,15 @@
                 <button class="btn btn-sm" id="btn-use-saved-origin" type="button">使用数据库值</button>
               </div>
               <div class="form-hint">${esc(CONFIG_HELP.sourceOrigin)}</div>
+            </div>
+            <div class="form-item full">
+              <label class="form-label" for="cfg-lanOrigin">局域网访问地址（可选）</label>
+              <input class="input" id="cfg-lanOrigin" value="${esc(val('lanOrigin',''))}" placeholder="留空自动记录，例如：http://192.168.1.119:9530">
+              <div class="source-origin-actions">
+                <button class="btn btn-sm" id="btn-use-current-lan" type="button">使用当前局域网地址</button>
+                <button class="btn btn-sm" id="btn-clear-lan" type="button">清空</button>
+              </div>
+              <div class="form-hint">${esc(CONFIG_HELP.lanOrigin)}</div>
             </div>
           </div>
 
@@ -1537,6 +1604,8 @@
     });
     const copyBtn = document.getElementById('btn-copy');
     if (copyBtn) copyBtn.addEventListener('click', doCopyAddress);
+    const copyLanBtn = document.getElementById('btn-copy-lan');
+    if (copyLanBtn) copyLanBtn.addEventListener('click', doCopyLanAddress);
     const dlBtn = document.getElementById('btn-download-js');
     if (dlBtn) dlBtn.addEventListener('click', doDownloadSource);
     const rotateBtn = document.getElementById('btn-rotate');
@@ -1592,6 +1661,10 @@
     if (useCur) useCur.addEventListener('click', doUseCurrentOrigin);
     const useSaved = document.getElementById('btn-use-saved-origin');
     if (useSaved) useSaved.addEventListener('click', doUseSavedOrigin);
+    const useCurLan = document.getElementById('btn-use-current-lan');
+    if (useCurLan) useCurLan.addEventListener('click', doUseCurrentLan);
+    const clearLan = document.getElementById('btn-clear-lan');
+    if (clearLan) clearLan.addEventListener('click', doClearLan);
     const fillProxy = document.getElementById('btn-fill-proxy-presets');
     if (fillProxy) fillProxy.addEventListener('click', doFillProxyPresets);
 

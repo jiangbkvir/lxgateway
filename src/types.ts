@@ -8,6 +8,7 @@ export interface RuntimeConfig {
   syncOnStart: boolean
   sourceName: string
   sourceOrigin: string
+  lanOrigin: string
   obfuscateSource: boolean
   githubApiUrl: string
   githubToken: string

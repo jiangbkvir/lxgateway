@@ -85,6 +85,13 @@ function isPrivateHostname(name: string): boolean {
   return false
 }
 
+// 局域网地址要排除容器内网、回环和链路本地地址，只保留其他设备真正能访问的地址。
+function isLanHostname(name: string): boolean {
+  if (!isPrivateHostname(name) || isInternalHost(name)) return false
+  if (/^169\.254\./.test(name) || /^fe80:/.test(name)) return false
+  return true
+}
+
 function sameHostPortHint(req: IncomingMessage, hostname: string): WebOrigin | null {
   for (const name of ['referer', 'origin']) {
     const hint = parseOrigin(requestHeader(req, name))
@@ -153,9 +160,18 @@ export async function requestOrigin(req: IncomingMessage, url?: URL): Promise<st
 export async function rememberRequestOrigin(req: IncomingMessage, url?: URL): Promise<string> {
   const origin = await requestOrigin(req, url)
   const parsed = parseOrigin(origin)
-  if (!parsed || !parsed.port || isPrivateHostname(parsed.hostname)) return origin
+  if (!parsed || !parsed.port) return origin
 
   const runtimeConfig = await readRuntimeConfig()
+  if (isLanHostname(parsed.hostname)) {
+    if (runtimeConfig.lanOrigin !== origin) {
+      await updateRuntimeConfig(draft => {
+        draft.lanOrigin = origin
+      })
+    }
+    return origin
+  }
+  if (isPrivateHostname(parsed.hostname)) return origin
   if (runtimeConfig.sourceOrigin === origin) return origin
   const saved = parseOrigin(runtimeConfig.sourceOrigin)
   if (saved && saved.hostname !== parsed.hostname && !isPrivateHostname(saved.hostname)) return origin

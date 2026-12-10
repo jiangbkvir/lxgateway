@@ -37,6 +37,7 @@ test('runtime configuration is persisted in database and returned through admin 
       syncOnStart: false,
       sourceName: 'LX 音源聚合网关',
       sourceOrigin: '',
+      lanOrigin: '',
       obfuscateSource: false,
       githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
       githubToken: '',

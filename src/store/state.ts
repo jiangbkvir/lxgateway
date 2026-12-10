@@ -92,6 +92,7 @@ function defaultRuntimeSettings(): RuntimeConfig {
     syncOnStart: runtimeDefaults.syncOnStart,
     sourceName: runtimeDefaults.sourceName,
     sourceOrigin: runtimeDefaults.sourceOrigin,
+    lanOrigin: runtimeDefaults.lanOrigin,
     obfuscateSource: runtimeDefaults.obfuscateSource,
     githubApiUrl: runtimeDefaults.githubApiUrl,
     githubToken: runtimeDefaults.githubToken,
@@ -125,6 +126,7 @@ export async function readRuntimeConfig(): Promise<RuntimeConfig> {
   if (typeof result.sourceName !== 'string' || !result.sourceName.trim()) result.sourceName = runtimeDefaults.sourceName
   else result.sourceName = result.sourceName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 80)
   if (typeof result.sourceOrigin !== 'string') result.sourceOrigin = runtimeDefaults.sourceOrigin
+  if (typeof result.lanOrigin !== 'string') result.lanOrigin = runtimeDefaults.lanOrigin
   if (typeof result.obfuscateSource !== 'boolean') result.obfuscateSource = runtimeDefaults.obfuscateSource
   if (!state.runtime || typeof result.githubToken !== 'string') result.githubToken = runtimeDefaults.githubToken
   if (result.cooldownSeconds < 0) result.cooldownSeconds = runtimeDefaults.cooldownSeconds

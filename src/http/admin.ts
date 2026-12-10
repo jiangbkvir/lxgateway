@@ -210,6 +210,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const runtimeConfig = await readRuntimeConfig()
     const sourceUrl = state.sourceToken ? `${origin}/${state.sourceToken}` : null
     const resolveUrl = state.sourceToken ? `${origin}/${state.sourceToken}/api/resolve` : null
+    const lanOrigin = runtimeConfig.lanOrigin || ''
+    const lanSourceUrl = state.sourceToken && lanOrigin ? `${lanOrigin}/${state.sourceToken}` : null
+    const lanResolveUrl = state.sourceToken && lanOrigin ? `${lanOrigin}/${state.sourceToken}/api/resolve` : null
     return json(res, 200, {
       code: 0,
       release: state.release,
@@ -232,6 +235,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         syncOnStart: runtimeConfig.syncOnStart,
         sourceName: runtimeConfig.sourceName,
         sourceOrigin: runtimeConfig.sourceOrigin,
+        lanOrigin: runtimeConfig.lanOrigin,
         obfuscateSource: runtimeConfig.obfuscateSource,
         githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
         githubToken: runtimeConfig.githubToken,
@@ -254,6 +258,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       resolveRoute: state.sourceToken ? `/${state.sourceToken}/api/resolve` : null,
       sourceUrl,
       resolveUrl,
+      lanOrigin,
+      lanSourceUrl,
+      lanResolveUrl,
       legacySourceRoute: Boolean(state.legacySourceRoute),
     })
   }
@@ -278,6 +285,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       'syncOnStart',
       'sourceName',
       'sourceOrigin',
+      'lanOrigin',
       'obfuscateSource',
       'githubToken',
       'downloadProxyTemplate',
@@ -315,6 +323,20 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
             updates[key] = parsed.origin
           } catch {
             return json(res, 400, { code: 1, message: '访问来源地址必须是合法的 http(s) 地址' })
+          }
+        }
+      }
+      else if (key === 'lanOrigin') {
+        const value = String(body[key] ?? '').trim().replace(/\/+$/, '')
+        if (!value) {
+          updates[key] = ''
+        } else {
+          try {
+            const parsed = new URL(value)
+            if (!/^https?:$/.test(parsed.protocol)) throw new Error('invalid protocol')
+            updates[key] = parsed.origin
+          } catch {
+            return json(res, 400, { code: 1, message: '局域网地址必须是合法的 http(s) 地址' })
           }
         }
       }

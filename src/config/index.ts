@@ -109,6 +109,7 @@ export const runtimeDefaults = {
   syncOnStart: true,
   sourceName: 'LX 音源聚合网关',
   sourceOrigin: '',
+  lanOrigin: '',
   obfuscateSource: false,
   githubApiUrl: DEFAULT_GITHUB_API_URL,
   githubToken: config.githubToken,

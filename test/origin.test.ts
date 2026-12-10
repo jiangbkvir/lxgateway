@@ -293,6 +293,84 @@ test('gateway recovers the public port when the reverse proxy strips it', async 
   }
 })
 
+test('admin overview records a LAN origin without overwriting the public origin', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-origin-lan-'))
+  const port = 40400 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: 'test-password' },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const { cookie, csrf } = await login(baseUrl, 'test-password')
+    const headers = { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(typeof token === 'string' && token)
+
+    const lanOrigin = 'http://192.168.1.119:9530'
+    const lanOverview = await (await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: {
+        Cookie: cookie,
+        'X-Forwarded-Proto': 'http',
+        'X-Forwarded-Host': '192.168.1.119',
+        'X-Forwarded-Port': '9530',
+      },
+    })).json() as {
+      lanOrigin?: string
+      lanSourceUrl?: string
+      lanResolveUrl?: string
+      config?: { lanOrigin?: string }
+    }
+    assert.equal(lanOverview.lanOrigin, lanOrigin)
+    assert.equal(lanOverview.config?.lanOrigin, lanOrigin)
+    assert.equal(lanOverview.lanSourceUrl, `${lanOrigin}/${token}`)
+    assert.equal(lanOverview.lanResolveUrl, `${lanOrigin}/${token}/api/resolve`)
+
+    const publicOrigin = 'https://gateway.example.com:8888'
+    const publicOverview = await (await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: {
+        Cookie: cookie,
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'gateway.example.com:8888',
+      },
+    })).json() as {
+      sourceUrl?: string
+      lanOrigin?: string
+      config?: { sourceOrigin?: string; lanOrigin?: string }
+    }
+    assert.equal(publicOverview.config?.sourceOrigin, publicOrigin)
+    assert.equal(publicOverview.config?.lanOrigin, lanOrigin)
+    assert.equal(publicOverview.lanOrigin, lanOrigin)
+    assert.equal(publicOverview.sourceUrl, `${publicOrigin}/${token}`)
+
+    const savedLan = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ lanOrigin: 'http://192.168.1.200:9530/' }),
+    })
+    assert.equal(savedLan.status, 200)
+    const savedBody = await savedLan.json() as { code?: number; config?: { lanOrigin?: string } }
+    assert.equal(savedBody.code, 0)
+    assert.equal(savedBody.config?.lanOrigin, 'http://192.168.1.200:9530')
+
+    const badLan = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ lanOrigin: 'ftp://192.168.1.200' }),
+    })
+    assert.equal(badLan.status, 400)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
 test('proxy script keeps the browser entry port when the server origin has none', async () => {
   const { buildProxyScript } = await import('../src/gateway/proxy-script.js')
   const script = buildProxyScript('https://gateway.example.com', {

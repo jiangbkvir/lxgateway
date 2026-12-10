@@ -64,6 +64,8 @@ code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monosp
 .hero-url { display:flex; align-items:center; gap:8px; max-width:900px; margin-top:18px; padding:7px; border:1px solid rgba(255,255,255,0.26); border-radius:11px; background: rgba(9,13,35,0.3); flex-wrap:wrap; }
 .hero-url code { flex:1; min-width:180px; overflow:auto; padding:6px 8px; color:#fff; white-space:nowrap; font-size:12px; outline:none; }
 .hero-url code.selecting { background: rgba(255,255,255,0.14); border-radius:6px; }
+.hero-url-lan { margin-top:10px; border-style:dashed; border-color: rgba(255,255,255,0.2); background: rgba(9,13,35,0.18); }
+.hero-url-tag { flex:none; padding:2px 7px; border-radius:999px; background: rgba(255,255,255,0.16); color:#fff; font-size:11px; letter-spacing:0.5px; }
 .hero-name { display:flex; align-items:center; gap:8px; max-width:900px; margin-top:16px; flex-wrap:wrap; }
 .hero-name label { color: rgba(255,255,255,0.72); font-size:12px; white-space:nowrap; }
 .hero-name input { flex:1; min-width:180px; height:34px; padding:0 10px; border:1px solid rgba(255,255,255,0.26); border-radius:8px; background: rgba(9,13,35,0.3); color:#fff; font-size:13px; outline:none; }
