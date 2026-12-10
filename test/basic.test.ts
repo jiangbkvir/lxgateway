@@ -191,3 +191,13 @@ test('proxy script keeps the gateway url when running inside another web app', a
   await (handler as (request: unknown) => Promise<string>)({ source: 'kw', action: 'musicUrl', info: {} })
   assert.equal(capturedUrl, 'https://gateway.example.com:8888/token/api/resolve')
 })
+
+test('proxy script uses the configured source name', async () => {
+  const { buildProxyScript, buildObfuscatedProxyScript } = await import('../src/gateway/proxy-script.js')
+  const resolveUrl = 'https://gateway.example.com/token/api/resolve'
+  const plain = buildProxyScript('https://gateway.example.com', { resolveUrl, name: '家中网关' })
+  assert.match(plain, /@name 家中网关/)
+  const obfuscated = buildObfuscatedProxyScript('https://gateway.example.com', { resolveUrl, name: '公司网关', obfuscate: true })
+  assert.match(obfuscated, /@name 公司网关/)
+  assert.doesNotMatch(obfuscated, /@name LX 音源聚合网关/)
+})

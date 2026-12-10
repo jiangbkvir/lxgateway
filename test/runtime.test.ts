@@ -35,6 +35,7 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.deepEqual(initialBody.config, {
       syncIntervalHours: 6,
       syncOnStart: false,
+      sourceName: 'LX 音源聚合网关',
       sourceOrigin: '',
       obfuscateSource: false,
       githubApiUrl: 'https://api.github.com/repos/guoyue2010/lxmusic-',
@@ -63,6 +64,7 @@ test('runtime configuration is persisted in database and returned through admin 
       body: JSON.stringify({
         syncIntervalHours: 8,
         syncOnStart: false,
+        sourceName: '测试网关',
         sourceOrigin: 'https://configured.example.com:8888',
         obfuscateSource: true,
         githubToken: 'github_pat_test_token',
@@ -85,6 +87,7 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.equal(updatedBody.code, 0)
     assert.equal(updatedBody.config.syncIntervalHours, 8)
     assert.equal(updatedBody.config.syncOnStart, false)
+    assert.equal(updatedBody.config.sourceName, '测试网关')
     assert.equal(updatedBody.config.sourceOrigin, 'https://configured.example.com:8888')
     assert.equal(updatedBody.config.obfuscateSource, true)
     assert.equal(updatedBody.config.githubApiUrl, 'https://api.github.com/repos/guoyue2010/lxmusic-', 'GitHub 地址不应被修改')

@@ -230,6 +230,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       config: publicRuntimeConfig({
         syncIntervalHours: runtimeConfig.syncIntervalHours,
         syncOnStart: runtimeConfig.syncOnStart,
+        sourceName: runtimeConfig.sourceName,
         sourceOrigin: runtimeConfig.sourceOrigin,
         obfuscateSource: runtimeConfig.obfuscateSource,
         githubApiUrl: normalizeGithubApiUrl(runtimeConfig.githubApiUrl ?? DEFAULT_GITHUB_API_URL),
@@ -275,6 +276,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const allowedKeys: Array<keyof RuntimeConfig> = [
       'syncIntervalHours',
       'syncOnStart',
+      'sourceName',
       'sourceOrigin',
       'obfuscateSource',
       'githubToken',
@@ -298,6 +300,10 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
       else if (key === 'verifyPlayback' || key === 'mediaProxy' || key === 'obfuscateSource') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
+      else if (key === 'sourceName') {
+        const value = String(body[key] ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 80)
+        updates[key] = value || runtimeDefaults.sourceName
+      }
       else if (key === 'sourceOrigin') {
         const value = String(body[key] ?? '').trim().replace(/\/+$/, '')
         if (!value) {

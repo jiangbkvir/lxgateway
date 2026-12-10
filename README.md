@@ -169,6 +169,7 @@ musicScript/
 | --- | --- | --- |
 | `syncIntervalHours` | `6` | 定时同步间隔（小时） |
 | `syncOnStart` | `true` | 启动时立即同步 |
+| `sourceName` | `LX 音源聚合网关` | 音源脚本的 `@name`，显示在 LX 客户端音源列表。部署多台网关时请改成不同名称，避免同名音源无法重复导入 |
 | `githubApiUrl` | `https://api.github.com/repos/guoyue2010/lxmusic-` | 上游仓库 API 地址，固定不可修改 |
 | `githubToken` | 空（首次启动读取 `GITHUB_TOKEN` 环境变量） | GitHub 个人访问令牌，用于提升 release API 配额；保存后同步立即使用，接口只返回掩码 |
 | `sourceOrigin` | 空 | 可选兜底地址。留空时按每次请求实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或回环地址被访问时才填写，例如 `https://music.example.com:8888` |

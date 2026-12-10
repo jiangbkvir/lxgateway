@@ -1,13 +1,19 @@
-import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR } from '../config/index.js'
+import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR, runtimeDefaults } from '../config/index.js'
 import JavaScriptObfuscator from 'javascript-obfuscator'
 interface ProxyScriptOptions {
   resolveUrl?: string
   obfuscate?: boolean
+  name?: string
 }
 
-function buildHeader(origin: string): string {
+function normalizeSourceName(value: unknown): string {
+  const name = String(value ?? '').replace(/[\r\n\t]/g, ' ').replace(/\*\//g, '* /').trim().slice(0, 80)
+  return name || runtimeDefaults.sourceName
+}
+
+function buildHeader(name: string, origin: string): string {
   return `/**
- * @name LX 音源聚合网关
+ * @name ${normalizeSourceName(name)}
  * @description 固定源地址，服务端自动维护与切换上游音源
  * @version 1.0.0
  * @author ${PROJECT_AUTHOR}
@@ -130,7 +136,7 @@ send(EVENT_NAMES.inited, { sources: SOURCES, openDevTools: false })
 
 export function buildProxyScript(baseUrl: string, options: ProxyScriptOptions = {}): string {
   const origin = baseUrl.replace(/\/$/, '')
-  return `${buildHeader(origin)}${buildBody(origin, options)}`
+  return `${buildHeader(options.name ?? runtimeDefaults.sourceName, origin)}${buildBody(origin, options)}`
 }
 
 const obfuscatedCache = new Map<string, string>()
@@ -139,7 +145,8 @@ export function buildObfuscatedProxyScript(baseUrl: string, options: ProxyScript
   const origin = baseUrl.replace(/\/$/, '')
   const resolveUrl = options.resolveUrl ?? `${origin}/api/resolve`
   const obfuscate = options.obfuscate !== false
-  const cacheKey = `${origin}|${resolveUrl}|${obfuscate}`
+  const name = normalizeSourceName(options.name ?? runtimeDefaults.sourceName)
+  const cacheKey = `${name}|${origin}|${resolveUrl}|${obfuscate}`
   const cached = obfuscatedCache.get(cacheKey)
   if (cached) return cached
   if (!obfuscate) {
@@ -167,7 +174,7 @@ export function buildObfuscatedProxyScript(baseUrl: string, options: ProxyScript
     selfDefending: false,
     simplify: true,
   }).getObfuscatedCode()
-  const result = `${buildHeader(origin)}${obfuscated}`
+  const result = `${buildHeader(name, origin)}${obfuscated}`
   const oldest = obfuscatedCache.keys().next().value
   if (obfuscatedCache.size >= 8 && oldest !== undefined) obfuscatedCache.delete(oldest)
   obfuscatedCache.set(cacheKey, result)

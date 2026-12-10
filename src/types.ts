@@ -6,6 +6,7 @@ export type Quality = '128k' | '320k' | 'flac' | 'flac24bit' | '192k' | 'hires' 
 export interface RuntimeConfig {
   syncIntervalHours: number
   syncOnStart: boolean
+  sourceName: string
   sourceOrigin: string
   obfuscateSource: boolean
   githubApiUrl: string

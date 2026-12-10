@@ -180,7 +180,7 @@ test('public forwarded host wins over stale saved origin and referer', async () 
     const saveResponse = await fetch(`${baseUrl}/api/admin/runtime`, {
       method: 'PUT',
       headers,
-      body: JSON.stringify({ sourceOrigin: 'http://192.168.1.119:3000' }),
+      body: JSON.stringify({ sourceOrigin: 'http://192.168.1.119:3000', sourceName: '家中网关' }),
     })
     assert.equal(saveResponse.status, 200)
 
@@ -198,6 +198,7 @@ test('public forwarded host wins over stale saved origin and referer', async () 
     })
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
+    assert.match(sourceScript, /@name 家中网关/)
     assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
     assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
     assert.doesNotMatch(sourceScript, /192\.168\.1\.119:3000/)

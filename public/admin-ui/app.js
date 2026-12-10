@@ -576,6 +576,7 @@
     return {
       syncIntervalHours: num('cfg-syncIntervalHours', 6),
       syncOnStart: bool('cfg-syncOnStart'),
+      sourceName: str('cfg-sourceName').trim(),
       sourceOrigin: str('cfg-sourceOrigin').trim(),
       obfuscateSource: bool('cfg-obfuscateSource'),
       cacheTtlSeconds: num('cfg-cacheTtlSeconds', 120),
@@ -1144,6 +1145,7 @@
     verifyPlayback: '已强制开启：返回地址前会读取真实音频字节，过滤网页/JSON 伪装的 audio/*、空响应、403/404 等“假成功”；历史配置开关仅保留兼容。',
     verifyTimeoutMs: '单个播放地址探测的最长等待时间，超时视为该候选失败并继续尝试下一个音源。',
     cacheRevalidate: '缓存地址返回前会再次轻量探测；地址失效时删除缓存并自动重新选择音源。',
+    sourceName: '显示在 LX 客户端音源列表里的名称，也会写入脚本的 @name。部署多台网关时请分别改成不同名称，避免客户端把同名音源当成重复项。',
     sourceOrigin: '可选兜底地址。留空时每次请求都按实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或 127.0.0.1 被访问（反代未透传 Host）时，才填写对外地址，例如 https://example.com:8888。',
     obfuscateSource: '开启后音源 JS 主体会被混淆，LX 元数据注释仍保持明文；关闭后直接输出明文脚本，方便检查请求地址。',
     mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
@@ -1183,6 +1185,11 @@
         </div>
         <div class="card-body">
           <div class="form-grid">
+            <div class="form-item full">
+              <label class="form-label" for="cfg-sourceName">音源名称</label>
+              <input class="input" id="cfg-sourceName" value="${esc(val('sourceName','LX 音源聚合网关'))}" maxlength="80" placeholder="例如：家中网关">
+              <div class="form-hint">${esc(CONFIG_HELP.sourceName)}</div>
+            </div>
             <div class="form-item full">
               <label class="form-label" for="cfg-sourceOrigin">访问来源地址</label>
               <input class="input" id="cfg-sourceOrigin" value="${esc(val('sourceOrigin',''))}" placeholder="留空自动识别，例如：https://example.com:8888">

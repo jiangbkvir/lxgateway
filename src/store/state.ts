@@ -90,6 +90,7 @@ function defaultRuntimeSettings(): RuntimeConfig {
   return {
     syncIntervalHours: runtimeDefaults.syncIntervalHours,
     syncOnStart: runtimeDefaults.syncOnStart,
+    sourceName: runtimeDefaults.sourceName,
     sourceOrigin: runtimeDefaults.sourceOrigin,
     obfuscateSource: runtimeDefaults.obfuscateSource,
     githubApiUrl: runtimeDefaults.githubApiUrl,
@@ -121,6 +122,8 @@ export async function readRuntimeConfig(): Promise<RuntimeConfig> {
   if (typeof result.verifyPlayback !== 'boolean') result.verifyPlayback = runtimeDefaults.verifyPlayback
   if (result.verifyTimeoutMs < 500) result.verifyTimeoutMs = runtimeDefaults.verifyTimeoutMs
   if (typeof result.mediaProxy !== 'boolean') result.mediaProxy = runtimeDefaults.mediaProxy
+  if (typeof result.sourceName !== 'string' || !result.sourceName.trim()) result.sourceName = runtimeDefaults.sourceName
+  else result.sourceName = result.sourceName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 80)
   if (typeof result.sourceOrigin !== 'string') result.sourceOrigin = runtimeDefaults.sourceOrigin
   if (typeof result.obfuscateSource !== 'boolean') result.obfuscateSource = runtimeDefaults.obfuscateSource
   if (!state.runtime || typeof result.githubToken !== 'string') result.githubToken = runtimeDefaults.githubToken

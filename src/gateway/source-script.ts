@@ -18,8 +18,9 @@ export async function generateSourceScript(req: IncomingMessage, requestUrl?: UR
   const route = `/${sourceToken}`
   const resolveRoute = `${route}/api/resolve`
   const resolveUrl = `${origin}${resolveRoute}`
+  const name = runtimeConfig.sourceName
   const script = runtimeConfig.obfuscateSource
-    ? buildObfuscatedProxyScript(origin, { resolveUrl, obfuscate: true })
-    : buildProxyScript(origin, { resolveUrl })
+    ? buildObfuscatedProxyScript(origin, { resolveUrl, obfuscate: true, name })
+    : buildProxyScript(origin, { resolveUrl, name })
   return { script, route, resolveRoute }
 }

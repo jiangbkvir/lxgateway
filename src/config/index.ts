@@ -107,6 +107,7 @@ export function upgradeDownloadProxyTemplate(value: unknown): string {
 export const runtimeDefaults = {
   syncIntervalHours: 6,
   syncOnStart: true,
+  sourceName: 'LX 音源聚合网关',
   sourceOrigin: '',
   obfuscateSource: false,
   githubApiUrl: DEFAULT_GITHUB_API_URL,
