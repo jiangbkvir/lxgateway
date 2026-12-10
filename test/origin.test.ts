@@ -54,7 +54,7 @@ test('gateway script and admin overview use the external origin with port', asyn
     }
     assert.equal(overview.sourceUrl, `${externalOrigin}/${token}`)
     assert.equal(overview.resolveUrl, `${externalOrigin}/${token}/api/resolve`)
-    assert.equal(overview.config?.sourceOrigin, '')
+    assert.equal(overview.config?.sourceOrigin, externalOrigin)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))
@@ -203,6 +203,89 @@ test('public forwarded host wins over stale saved origin and referer', async () 
     assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
     assert.doesNotMatch(sourceScript, /192\.168\.1\.119:3000/)
     assert.doesNotMatch(sourceScript, /lx\.example\.com/)
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
+test('gateway recovers the public port when the reverse proxy strips it', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lx-origin-port-'))
+  const port = 40400 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({
+    dataDir,
+    port,
+    env: { ADMIN_PASSWORD: 'test-password' },
+  })
+
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const { cookie, csrf } = await login(baseUrl, 'test-password')
+    const database = readDatabase(dataDir)
+    const token = database.setting('sourceToken')
+    database.close()
+    assert.ok(typeof token === 'string' && token)
+
+    const overviewResponse = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: {
+        Cookie: cookie,
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'gateway.example.com',
+        Referer: 'https://gateway.example.com:8888/admin/',
+      },
+    })
+    assert.equal(overviewResponse.status, 200)
+    const overview = await overviewResponse.json() as {
+      sourceUrl?: string
+      config?: { sourceOrigin?: string }
+    }
+    assert.equal(overview.sourceUrl, `https://gateway.example.com:8888/${token}`)
+    assert.equal(overview.config?.sourceOrigin, 'https://gateway.example.com:8888')
+
+    const learnedDatabase = readDatabase(dataDir)
+    const runtime = learnedDatabase.setting('runtime') as { sourceOrigin?: string } | null
+    learnedDatabase.close()
+    assert.equal(runtime?.sourceOrigin, 'https://gateway.example.com:8888')
+
+    const sourceResponse = await fetch(`${baseUrl}/${token}`, {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'gateway.example.com',
+      },
+    })
+    assert.equal(sourceResponse.status, 200)
+    const sourceScript = await sourceResponse.text()
+    assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
+    assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
+
+    const otherResponse = await fetch(`${baseUrl}/${token}`, {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'other.example.com',
+      },
+    })
+    assert.equal(otherResponse.status, 200)
+    const otherScript = await otherResponse.text()
+    assert.match(otherScript, /const GATEWAY_URL = "https:\/\/other\.example\.com\/[^"]+\/api\/resolve"/)
+    assert.doesNotMatch(otherScript, /gateway\.example\.com:8888/)
+
+    const manualSave = await fetch(`${baseUrl}/api/admin/runtime`, {
+      method: 'PUT',
+      headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceOrigin: 'https://manual.example.com:9443' }),
+    })
+    assert.equal(manualSave.status, 200)
+    const nextOverview = await (await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: {
+        Cookie: cookie,
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'gateway.example.com',
+        Referer: 'https://gateway.example.com:8888/admin/',
+      },
+    })).json() as { config?: { sourceOrigin?: string } }
+    assert.equal(nextOverview.config?.sourceOrigin, 'https://manual.example.com:9443')
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

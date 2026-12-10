@@ -172,7 +172,7 @@ musicScript/
 | `sourceName` | `LX 音源聚合网关` | 音源脚本的 `@name`，显示在 LX 客户端音源列表。部署多台网关时请改成不同名称，避免同名音源无法重复导入 |
 | `githubApiUrl` | `https://api.github.com/repos/guoyue2010/lxmusic-` | 上游仓库 API 地址，固定不可修改 |
 | `githubToken` | 空（首次启动读取 `GITHUB_TOKEN` 环境变量） | GitHub 个人访问令牌，用于提升 release API 配额；保存后同步立即使用，接口只返回掩码 |
-| `sourceOrigin` | 空 | 可选兜底地址。留空时按每次请求实际访问的协议、域名和端口动态生成；仅当网关只能通过容器内网或回环地址被访问时才填写，例如 `https://music.example.com:8888` |
+| `sourceOrigin` | 空 | 可选兜底地址。留空时按每次请求实际访问的协议、域名和端口动态生成；反代未透传端口时，后台访问会自动记住同域名端口。仅当网关只能通过容器内网或回环地址被访问时才需要手动填写，例如 `https://music.example.com:8888` |
 | `downloadProxyTemplate` | 8 个常用代理 | 下载代理，一行一个，支持 `{url}` 占位符，失败时按顺序轮询 |
 | `cacheTtlSeconds` | `120` | 播放地址缓存时间 |
 | `verifyPlayback` | `true` | 兼容旧配置；播放探测已强制开启且无法关闭。服务端会读取真实音频字节，伪装成 `audio/*` 的 JSON/HTML 会被判失败并自动切换 |

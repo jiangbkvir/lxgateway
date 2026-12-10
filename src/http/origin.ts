@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import { config } from '../config/index.js'
-import { readRuntimeConfig } from '../store/index.js'
+import { readRuntimeConfig, updateRuntimeConfig } from '../store/index.js'
 
 const headerValue = (value: string | string[] | undefined): string => {
   const raw = Array.isArray(value) ? value[0] : value
@@ -27,7 +27,7 @@ function forwardedPort(req: IncomingMessage): string {
     portFromForwardedHost(headerValue(req.headers['forwarded']))
 }
 
-type WebOrigin = { protocol: string; host: string }
+type WebOrigin = { protocol: string; host: string; hostname: string; port: string }
 
 function parseOrigin(value: string | null | undefined): WebOrigin | null {
   const raw = String(value ?? '').trim()
@@ -36,7 +36,7 @@ function parseOrigin(value: string | null | undefined): WebOrigin | null {
     const parsed = new URL(raw)
     const protocol = parsed.protocol.replace(/:$/, '')
     if ((protocol !== 'http' && protocol !== 'https') || !parsed.host) return null
-    return { protocol, host: parsed.host }
+    return { protocol, host: parsed.host, hostname: hostnameOf(parsed.host), port: parsed.port }
   } catch {
     return null
   }
@@ -75,6 +75,24 @@ function isInternalHost(host: string): boolean {
   return false
 }
 
+function isPrivateHostname(name: string): boolean {
+  if (isInternalHost(name)) return true
+  if (/^10\./.test(name)) return true
+  if (/^192\.168\./.test(name)) return true
+  if (/^169\.254\./.test(name)) return true
+  if (/^(fc|fd)[0-9a-f]{2}:/.test(name)) return true
+  if (/^fe80:/.test(name)) return true
+  return false
+}
+
+function sameHostPortHint(req: IncomingMessage, hostname: string): WebOrigin | null {
+  for (const name of ['referer', 'origin']) {
+    const hint = parseOrigin(requestHeader(req, name))
+    if (hint && hint.hostname === hostname && hint.port) return hint
+  }
+  return null
+}
+
 export async function requestOrigin(req: IncomingMessage, url?: URL): Promise<string> {
   if (config.publicOrigin) return config.publicOrigin
 
@@ -88,13 +106,38 @@ export async function requestOrigin(req: IncomingMessage, url?: URL): Promise<st
   const proxyPort = forwardedPort(req)
   const encrypted = Boolean((req.socket as { encrypted?: boolean }).encrypted)
   const protocol = forwardedProto || (encrypted ? 'https' : requestUrl.protocol.replace(/:$/, ''))
-  const host = hostWithPort(forwardedHost || directHost || '', proxyPort)
+  const forwarded = hostWithPort(forwardedHost, proxyPort)
+  const direct = hostWithPort(directHost, proxyPort)
+  let host = forwarded || direct
 
-  // 正常对外访问时始终以当前请求的 Host/反代头为准，避免数据库里过期的地址覆盖动态地址。
-  if (host && !isInternalHost(host)) return `${protocol}://${host}`
+  if (forwarded && direct) {
+    const forwardedOrigin = parseOrigin(`http://${forwarded}`)
+    const directOrigin = parseOrigin(`http://${direct}`)
+    if (forwardedOrigin && directOrigin && !forwardedOrigin.port && directOrigin.port &&
+      forwardedOrigin.hostname === directOrigin.hostname) {
+      host = hostWithPort(forwarded, directOrigin.port)
+    }
+  }
 
   const runtimeConfig = await readRuntimeConfig()
   const saved = parseOrigin(runtimeConfig.sourceOrigin)
+
+  // 正常对外访问时始终以当前请求的 Host/反代头为准，避免数据库里过期的地址覆盖动态地址。
+  if (host && !isInternalHost(host)) {
+    const candidate = parseOrigin(`${protocol}://${host}`)
+    if (candidate) {
+      if (!candidate.port) {
+        // 反向代理常把 Host 里的端口去掉，此时从同主机的 Referer/Origin 或已记录地址补回端口。
+        const hint = sameHostPortHint(req, candidate.hostname)
+        if (hint) return `${protocol}://${hostWithPort(host, hint.port)}`
+        if (saved && saved.hostname === candidate.hostname && saved.port) {
+          return `${protocol}://${hostWithPort(host, saved.port)}`
+        }
+      }
+      return `${protocol}://${candidate.host}`
+    }
+  }
+
   if (saved) return `${saved.protocol}://${saved.host}`
 
   const referer = parseOrigin(requestHeader(req, 'referer'))
@@ -105,4 +148,19 @@ export async function requestOrigin(req: IncomingMessage, url?: URL): Promise<st
   }
 
   return `${protocol}://127.0.0.1:${config.port}`
+}
+
+export async function rememberRequestOrigin(req: IncomingMessage, url?: URL): Promise<string> {
+  const origin = await requestOrigin(req, url)
+  const parsed = parseOrigin(origin)
+  if (!parsed || !parsed.port || isPrivateHostname(parsed.hostname)) return origin
+
+  const runtimeConfig = await readRuntimeConfig()
+  if (runtimeConfig.sourceOrigin === origin) return origin
+  const saved = parseOrigin(runtimeConfig.sourceOrigin)
+  if (saved && saved.hostname !== parsed.hostname && !isPrivateHostname(saved.hostname)) return origin
+  await updateRuntimeConfig(draft => {
+    draft.sourceOrigin = origin
+  })
+  return origin
 }
