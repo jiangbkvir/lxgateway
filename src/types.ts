@@ -177,6 +177,8 @@ export interface PlaybackVerification {
   playlist: boolean
   contentLength: number
   method: string
+  fingerprint?: string
+  totalBytes?: number | null
   cached?: boolean
 }
 

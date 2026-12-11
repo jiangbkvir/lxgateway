@@ -9,6 +9,10 @@ import { startServer, waitFor, readDatabase } from './helpers.js'
 
 const password = '{{SECRET_lxgateway-test-password}}'
 const audioBody = Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0021TIT2\u0000\u0000\u0000\u0005test', 'binary')
+const promptBody = Buffer.concat([
+  Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000', 'binary'),
+  Buffer.alloc(8192, 0x2a),
+])
 
 function sourceScript(url: string) {
   return `
@@ -83,6 +87,10 @@ async function startPlaybackServer() {
       }
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audioBody.length })
       return res.end(audioBody)
+    }
+    if (pathname === '/prompt.mp3') {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': promptBody.length })
+      return res.end(promptBody)
     }
     if (pathname === '/play.m3u8') {
       const playlist = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:1,\nseg.ts\n'
@@ -531,6 +539,108 @@ test('media proxy rewrites HLS playlists and proxies their segments', async () =
     assert.equal(segment.status, 200)
     assert.equal(segment.headers.get('content-type'), 'video/mp2t')
     assert.deepEqual(Buffer.from(await segment.arrayBuffer()), Buffer.from([0x47, 0x40, 0x11, 0x10]))
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise(resolve => child.once('exit', resolve))
+    await playback.close()
+    assert.equal(child.testLogs.stderr.includes('启动失败'), false, child.testLogs.stderr)
+  }
+})
+
+test('resolver falls through to the next source after the platform prompt audio is learned', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lxgateway-prompt-'))
+  const scripts = path.join(dataDir, 'scripts', 'test')
+  await fs.mkdir(scripts, { recursive: true })
+  const playback = await startPlaybackServer()
+  await fs.writeFile(path.join(scripts, 'a-prompt.js'), sourceScript(`${playback.baseUrl}/prompt.mp3`))
+  await fs.writeFile(path.join(scripts, 'b-ok.js'), sourceScript(`${playback.baseUrl}/ok.mp3`))
+  await fs.writeFile(
+    path.join(dataDir, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      admin: null,
+      runtime: {
+        syncOnStart: false,
+        cacheTtlSeconds: 0,
+        verifyPlayback: true,
+        verifyTimeoutMs: 2000,
+        mediaProxy: false,
+        maxParallelCandidates: 1,
+        hedgeDelayMs: 0,
+      },
+      release: { tag: 'test' },
+      sources: [
+        {
+          key: 'a-prompt.js',
+          fileName: 'a-prompt.js',
+          category: '优质',
+          name: 'A Prompt',
+          enabled: true,
+          platforms: { kw: { name: 'A Prompt', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+        {
+          key: 'b-ok.js',
+          fileName: 'b-ok.js',
+          category: '一般',
+          name: 'B Ok',
+          enabled: true,
+          platforms: { kw: { name: 'B Ok', actions: ['musicUrl'], qualitys: ['128k'] } },
+        },
+      ],
+      health: {
+        '优质/a-prompt.js/A Prompt': {
+          kw: {
+            successCount: 20,
+            failCount: 0,
+            failures: 0,
+            avgMs: 10,
+            lastSuccess: new Date().toISOString(),
+            score: 80,
+          },
+        },
+      },
+      sessions: {},
+    }),
+  )
+
+  const port = 43300 + Math.floor(Math.random() * 300)
+  const baseUrl = `http://127.0.0.1:${port}`
+  const child = startServer({ dataDir, port, env: { ADMIN_PASSWORD: password } })
+
+  const resolve = async (songmid: string) => {
+    const response = await fetch(`${baseUrl}/${token}/api/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'kw',
+        action: 'musicUrl',
+        info: { type: '128k', musicInfo: { songmid } },
+      }),
+    })
+    return response.json()
+  }
+
+  let token = ''
+  try {
+    await waitFor(`${baseUrl}/healthz`)
+    const database = readDatabase(dataDir)
+    token = String(database.setting('sourceToken') ?? '')
+    database.close()
+    assert.ok(token)
+
+    for (const songmid of ['prompt-one', 'prompt-two']) {
+      const body = await resolve(songmid)
+      assert.equal(body.code, 0, JSON.stringify(body))
+      assert.equal(body.url, `${playback.baseUrl}/prompt.mp3`, JSON.stringify(body))
+    }
+
+    const third = await resolve('prompt-three')
+    assert.equal(third.code, 0, JSON.stringify(third))
+    assert.equal(third.url, `${playback.baseUrl}/ok.mp3`)
+    const failed = third.attempts.find((attempt: { result: string }) => attempt.result === 'fail')
+    assert.ok(failed, JSON.stringify(third.attempts))
+    assert.match(String(failed.error ?? ''), /返回地址不可播放/)
+    assert.match(String(failed.error ?? ''), /固定提示音/)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

@@ -24,7 +24,14 @@ export {
   hasRecentStatus,
 } from './records.js'
 
-export { openDatabase, closeDatabase } from './database.js'
+export {
+  loadAudioFingerprints,
+  upsertAudioFingerprint,
+  pruneAudioFingerprints,
+  clearAudioFingerprintRows,
+} from './fingerprints.js'
+
+export { openDatabase, closeDatabase, isDatabaseReady } from './database.js'
 
 export async function initialize(): Promise<void> {
   const { initializeStore } = await import('./state.js')

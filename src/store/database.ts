@@ -97,7 +97,20 @@ CREATE TABLE IF NOT EXISTS runtime_settings (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS audio_fingerprints (
+  platform TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  song_keys TEXT NOT NULL DEFAULT '[]',
+  song_count INTEGER NOT NULL DEFAULT 0,
+  total_bytes INTEGER,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  PRIMARY KEY (platform, fingerprint)
+);
+
 CREATE INDEX IF NOT EXISTS updates_time_idx ON updates(time DESC);
+CREATE INDEX IF NOT EXISTS audio_fingerprints_last_seen_idx ON audio_fingerprints(last_seen DESC);
 `
 
 export async function openDatabase(): Promise<DatabaseSync> {
@@ -126,6 +139,11 @@ export async function openDatabase(): Promise<DatabaseSync> {
   ]) {
     if (!recordColumns.includes(column)) database.exec(`ALTER TABLE records ADD COLUMN ${column} ${definition}`)
   }
+  const fingerprintColumns = database.prepare('PRAGMA table_info(audio_fingerprints)').all()
+    .map(column => String((column as { name: unknown }).name))
+  if (!fingerprintColumns.includes('total_bytes')) {
+    database.exec('ALTER TABLE audio_fingerprints ADD COLUMN total_bytes INTEGER')
+  }
   // 迁移：为旧数据库添加 type 列，并根据 category 设置默认值
   try {
     const columns = database.prepare("PRAGMA table_info(sources)").all() as Array<{ name: string }>
@@ -147,6 +165,10 @@ export async function openDatabase(): Promise<DatabaseSync> {
 export function db(): DatabaseSync {
   if (!database) throw new Error('database not initialized')
   return database
+}
+
+export function isDatabaseReady(): boolean {
+  return database !== null
 }
 
 export function closeDatabase() {

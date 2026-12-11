@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { verifyPlaybackUrl, clearPlaybackVerificationCache } from '../src/gateway/playback.js'
+import { clearAudioFingerprints } from '../src/gateway/audio-fingerprint.js'
 
 const audioBody = Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0021TIT2\u0000\u0000\u0000\u0005test', 'binary')
+const promptBody = Buffer.concat([
+  Buffer.from('ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000', 'binary'),
+  Buffer.alloc(8192, 0x2a),
+])
 
 async function startFixtureServer() {
   const requests: Array<{ pathname: string; method: string | undefined; range: string }> = []
@@ -16,6 +21,10 @@ async function startFixtureServer() {
     if (pathname === '/ok.mp3') {
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audioBody.length })
       return res.end(audioBody)
+    }
+    if (pathname === '/prompt.mp3') {
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': promptBody.length })
+      return res.end(promptBody)
     }
     if (pathname === '/cache.mp3') {
       if (cacheMode === 'bad') {
@@ -149,6 +158,48 @@ test('playback verification retries without Range and caches successful probes',
     clearPlaybackVerificationCache()
     await assert.rejects(verifyPlaybackUrl(`${fixture.baseUrl}/cache.mp3`, { timeoutMs: 2000 }), /网页而非音频/)
   } finally {
+    await fixture.close()
+  }
+})
+
+test('playback verification blocks audio that the same platform returns for three different songs', async () => {
+  clearPlaybackVerificationCache()
+  clearAudioFingerprints()
+  const fixture = await startFixtureServer()
+  try {
+    const url = `${fixture.baseUrl}/prompt.mp3`
+    for (const songKey of ['song-a', 'song-b']) {
+      const result = await verifyPlaybackUrl(url, {
+        timeoutMs: 2000,
+        fingerprint: { platform: 'kw', songKey, song: songKey },
+      })
+      assert.ok(result.fingerprint)
+      assert.equal(result.totalBytes, promptBody.length)
+    }
+    await assert.rejects(
+      verifyPlaybackUrl(url, {
+        timeoutMs: 2000,
+        fingerprint: { platform: 'kw', songKey: 'song-c', song: 'song-c' },
+      }),
+      /固定提示音/,
+    )
+    // 命中缓存后也必须在解析新歌曲时重新判定，不能把已拉黑的音频继续返回。
+    await assert.rejects(
+      verifyPlaybackUrl(url, {
+        timeoutMs: 2000,
+        fresh: true,
+        fingerprint: { platform: 'kw', songKey: 'song-d', song: 'song-d' },
+      }),
+      /固定提示音/,
+    )
+
+    const ok = await verifyPlaybackUrl(`${fixture.baseUrl}/ok.mp3`, {
+      timeoutMs: 2000,
+      fingerprint: { platform: 'kw', songKey: 'short-song', song: 'short-song' },
+    })
+    assert.equal(ok.fingerprint, undefined)
+  } finally {
+    clearAudioFingerprints()
     await fixture.close()
   }
 })

@@ -135,6 +135,13 @@ function requestSongKey(info: MusicInfo | null | undefined): string {
   return String(musicInfo.songmid ?? musicInfo.songId ?? musicInfo.id ?? musicInfo.hash ?? '').slice(0, 100)
 }
 
+function songKeyOf(info: MusicInfo | null | undefined, platform: Platform): string {
+  const musicInfo = musicRecord(info)
+  const id = String(musicInfo.songmid ?? musicInfo.songId ?? musicInfo.id ?? musicInfo.hash ?? '').trim()
+  const base = id || crypto.createHash('sha256').update(stableStringify(musicInfo)).digest('hex').slice(0, 32)
+  return `${platform}:${base}`.slice(0, 200)
+}
+
 async function loadScript(entry: SourceEntry): Promise<string> {
   if (entry.category === '自定义' && entry.customKey) {
     return loadCachedScript(path.join(paths.custom, entry.customKey))
@@ -252,6 +259,7 @@ async function resolveCandidate(candidate: SourceEntry, context: ResolveContext)
       platform,
       // 新解析结果必须真实探测，不能复用其他请求留下的“曾经可用”缓存。
       fresh: true,
+      fingerprint: { platform, songKey: songKeyOf(info, platform), song: requestFingerprint(info) },
     })
     playUrl = verified.url
     if (signalAborted(controller)) throw new Error('aborted')
@@ -530,6 +538,7 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
         platform: source,
         // 缓存地址超过 20 秒后强制重新探测，避免命中 30 秒探测缓存而放过刚过期的地址。
         fresh: ageMs > 20000,
+        fingerprint: { platform: source, songKey: songKeyOf(info, source), song: requestFingerprint(info) },
       })
       cachedUrl = verified.url
       cachedPlaylist = Boolean(verified.playlist)
