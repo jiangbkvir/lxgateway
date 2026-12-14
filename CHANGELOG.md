@@ -6,6 +6,12 @@
 - (self-update) 按挂载目标去重避免重复挂载点
 
 
+### Release
+
+
+- (release) V1.0.2
+
+
 ### Bug Fixes
 
 

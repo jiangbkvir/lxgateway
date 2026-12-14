@@ -1,6 +1,6 @@
 {
   "name": "lxgateway",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "LX Music custom source aggregation gateway",
   "author": "jiangbkvir",
