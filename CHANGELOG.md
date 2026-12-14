@@ -3,6 +3,12 @@
 ### Bug Fixes
 
 
+- (self-update) 按挂载目标去重避免重复挂载点
+
+
+### Bug Fixes
+
+
 - (release) 修复脚本中紧跟中文标点的变量引用
 
 
@@ -12,6 +18,12 @@
 - 自动打 tag 后通过 workflow_dispatch 触发构建
 
 - 增加自动发版配置与本地发布脚本
+
+
+### Release
+
+
+- (release) V1.0.1
 
 
 ### Bug Fixes
