@@ -48,7 +48,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$BRANCH" != "main" ]]; then
-  echo "当前分支为 $BRANCH，发布仅允许在 main 上进行" >&2
+  echo "当前分支为 ${BRANCH}，发布仅允许在 main 上进行" >&2
   exit 1
 fi
 
@@ -60,21 +60,21 @@ if [[ -z "$LATEST_VERSION" ]]; then
   say "远端尚无版本标签，将以当前版本 $CURRENT 作为首个发布版本"
   TARGET_VERSION="$CURRENT"
 else
-  say "当前 package.json 版本：$CURRENT；最新标签版本：$LATEST_VERSION"
+  say "当前 package.json 版本：${CURRENT}；最新标签版本：${LATEST_VERSION}"
   if [[ "$CURRENT" != "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$CURRENT" "$LATEST_VERSION" | sort -V | tail -1)" == "$CURRENT" ]]; then
-    say "版本 $CURRENT 已高于最新标签 $LATEST_VERSION，直接使用"
+    say "版本 ${CURRENT} 已高于最新标签 ${LATEST_VERSION}，直接使用"
     TARGET_VERSION="$CURRENT"
   elif [[ "$CURRENT" == "$LATEST_VERSION" ]]; then
-    say "版本未变化（均为 $CURRENT），执行 $LEVEL 递增"
+    say "版本未变化（均为 ${CURRENT}），执行 ${LEVEL} 递增"
     TARGET_VERSION=""
   else
-    echo "package.json 版本 $CURRENT 低于最新标签 $LATEST_VERSION，请先提升 package.json 版本" >&2
+    echo "package.json 版本 ${CURRENT} 低于最新标签 ${LATEST_VERSION}，请先提升 package.json 版本" >&2
     exit 1
   fi
 fi
 
 if [[ -z "$TARGET_VERSION" ]]; then
-  say "==> 递增版本号（$LEVEL）"
+  say "==> 递增版本号（${LEVEL}）"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     TARGET_VERSION="$(node -e "
       const v = require('./package.json').version.split('.').map(Number);
