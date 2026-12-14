@@ -60,13 +60,16 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: 按 package.json 版本自动打 tag
+      - name: 按 package.json 版本自动打 tag 并触发构建
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version" 2>/dev/null || true)"
@@ -89,6 +92,17 @@ jobs:
           git tag "$TAG"
           git push origin "$TAG"
           echo "已自动打标签并推送：${TAG}"
+          # GITHUB_TOKEN 推送 tag 不会自动触发 CI（避免递归），改用手动触发该 tag 的构建
+          for attempt in 1 2 3 4 5 6; do
+            if gh workflow run docker-publish.yml --ref "${TAG}" 2>/dev/null; then
+              echo "已触发 ${TAG} 的镜像构建"
+              exit 0
+            fi
+            echo "触发失败，第 ${attempt} 次重试…"
+            sleep 5
+          done
+          echo "触发失败：无法通过 workflow_dispatch 触发 ${TAG} 的构建" >&2
+          exit 1
 
   build-assets:
     name: 2. 打包项目源码
