@@ -1,0 +1,26 @@
+# <type>(<scope>): <subject>
+#
+# type 取值：
+#   feat      新功能
+#   fix       修复缺陷
+#   perf      性能优化
+#   docs      文档变更
+#   ci        CI/CD 变更
+#   chore     构建、依赖或杂项
+#   refactor  重构（非修复非新功能）
+#   test      测试相关
+#   build     构建系统或外部依赖
+#
+# scope（可选）：影响模块，如 sync、admin、updater、release
+# 破坏性变更：subject 末尾加 !，或 footer 写 BREAKING CHANGE: 说明
+#
+# 示例：
+#   feat(sync): 支持按平台指定并发数
+#   fix(admin): 修复反代端口丢失时地址不完整
+#   chore(release): v1.0.1
+
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
