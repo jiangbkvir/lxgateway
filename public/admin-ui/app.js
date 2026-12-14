@@ -7,6 +7,13 @@
   };
   const PLATFORM_ORDER = ['kw','kg','tx','wy','mg','xm','qs','bili','ytb','sd','joox'];
   const QUALITYS = ['128k','320k','flac','flac24bit'];
+  const PROJECT_LINKS = {
+    github: 'https://github.com/jiangbkvir/lxgateway',
+    dockerhub: 'https://hub.docker.com/r/jiangbkvir/lxgateway',
+    image: 'jiangbkvir/lxgateway',
+    upstream: 'https://github.com/guoyue2010/lxmusic-',
+    client: 'https://github.com/lyswhut/lx-music-desktop',
+  };
 
   const state = {
     csrf: '',
@@ -53,7 +60,7 @@
     p = p.replace(/^\/admin\/?/, '/');
     if (p === '' || p === '/index.html') p = '/';
     if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
-    const allowed = ['/', '/sources', '/updates', '/records', '/config', '/login'];
+    const allowed = ['/', '/sources', '/updates', '/records', '/config', '/about', '/login'];
     return allowed.includes(p) ? p : '/';
   }
   function pagePath(route) { return route === '/' ? '/admin/' : '/admin' + route; }
@@ -850,7 +857,7 @@
   // ---------- rendering ----------
   function icon(name) {
     const map = {
-      home: '⌂', sources: '♫', updates: '⟳', records: '☰', config: '⚙', logout: '⎋', key: '⚿', menu: '☰'
+      home: '⌂', sources: '♫', updates: '⟳', records: '☰', config: '⚙', about: 'ⓘ', logout: '⎋', key: '⚿', menu: '☰'
     };
     return map[name] || '•';
   }
@@ -863,6 +870,7 @@
       { path:'/updates', label:'更新管理', icon:'updates' },
       { path:'/records', label:'处理记录', icon:'records' },
       { path:'/config', label:'运行配置', icon:'config' },
+      { path:'/about', label:'关于', icon:'about' },
     ];
     const nav = items.map(it => `
       <button class="menu-item ${route===it.path?'active':''}" data-nav="${it.path}">
@@ -892,7 +900,12 @@
               <p>服务端统一调度 · 客户端一次导入</p>
             </div>
           </div>
-          <span class="tag tag-success header-status">服务运行中</span>
+          <div class="header-actions">
+            <a class="header-icon-link" href="${esc(PROJECT_LINKS.github)}" target="_blank" rel="noopener noreferrer" title="GitHub 仓库" aria-label="GitHub 仓库">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.25 5.68.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.13 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5z"/></svg>
+            </a>
+            <span class="tag tag-success header-status">服务运行中</span>
+          </div>
         </header>
         <main class="gateway-content">${content}</main>
       </div>
@@ -1356,6 +1369,94 @@
     </div>`;
   }
 
+  function renderAbout() {
+    const version = (state.selfUpdate && state.selfUpdate.currentVersion) || '-';
+    const github = PROJECT_LINKS.github;
+    const dockerhub = PROJECT_LINKS.dockerhub;
+    const image = `${PROJECT_LINKS.image}:latest`;
+    return `
+    <div class="page-stack">
+      <div class="gateway-card hero-card about-hero">
+        <div class="hero-body">
+          <div class="about-hero-head">
+            <span class="gateway-logo about-logo">LX</span>
+            <div class="about-title">
+              <div class="about-title-row">
+                <h2>LX 音源聚合网关</h2>
+                <span class="tag tag-success">v${esc(version)}</span>
+              </div>
+              <p>面向 LX Music 的自定义音源聚合网关。服务端自动同步上游音源、动态排序并执行故障切换，客户端只需导入一次地址，后续无需手动维护音源。</p>
+            </div>
+          </div>
+          <div class="about-badges">
+            <span class="about-badge">服务端统一调度</span>
+            <span class="about-badge">客户端直连播放</span>
+            <span class="about-badge">Docker 一键部署</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="gateway-card">
+          <div class="card-header">
+            <div class="card-heading"><div><h2>项目仓库</h2><p>源码、版本发布与容器镜像地址</p></div></div>
+          </div>
+          <div class="card-body">
+            <div class="about-links">
+              <a class="about-link" href="${esc(github)}" target="_blank" rel="noopener noreferrer">
+                <span class="about-link-icon">GH</span>
+                <span class="about-link-text"><strong>GitHub 仓库</strong><small>${esc(github)}</small></span>
+                <span class="about-link-arrow">↗</span>
+              </a>
+              <a class="about-link" href="${esc(dockerhub)}" target="_blank" rel="noopener noreferrer">
+                <span class="about-link-icon">DH</span>
+                <span class="about-link-text"><strong>Docker Hub</strong><small>${esc(dockerhub)}</small></span>
+                <span class="about-link-arrow">↗</span>
+              </a>
+            </div>
+            <div class="about-image-row">
+              <code>docker pull ${esc(image)}</code>
+              <button class="btn btn-sm" id="btn-copy-docker-image">复制</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="gateway-card">
+          <div class="card-header">
+            <div class="card-heading"><div><h2>核心能力</h2><p>一次部署，持续获得可用的音源</p></div></div>
+          </div>
+          <div class="card-body">
+            <ul class="about-features">
+              <li><b>自动同步</b><span>定时拉取上游 release，音源更新无需重装客户端。</span></li>
+              <li><b>动态排序</b><span>按成功率、响应速度和最近表现自动选择更优音源。</span></li>
+              <li><b>故障切换</b><span>解析失败自动尝试下一个音源，并记录失败原因与耗时。</span></li>
+              <li><b>在线更新</b><span>后台检测新版本，挂载 Docker Socket 后可直接拉取镜像重建容器。</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="gateway-card">
+        <div class="card-header">
+          <div class="card-heading"><div><h2>项目信息</h2><p>运行版本与技术信息</p></div></div>
+        </div>
+        <div class="card-body">
+          <div class="about-meta-grid">
+            <div><span>当前版本</span><b>v${esc(version)}</b></div>
+            <div><span>项目作者</span><b>jiangbkvir</b></div>
+            <div><span>技术栈</span><b>Node.js · TypeScript · SQLite</b></div>
+            <div><span>部署方式</span><b>Docker / Docker Compose</b></div>
+          </div>
+          <div class="about-related">
+            <span>相关项目</span>
+            <a href="${esc(PROJECT_LINKS.upstream)}" target="_blank" rel="noopener noreferrer">guoyue2010/lxmusic- 上游音源</a>
+            <a href="${esc(PROJECT_LINKS.client)}" target="_blank" rel="noopener noreferrer">LX Music 客户端</a>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function attemptText(attempt) {
     const source = String(attempt.sourceKey || '').split('/').pop() || '未知音源';
     const quality = attempt.quality ? ` · ${attempt.quality}` : '';
@@ -1746,7 +1847,7 @@
   }
 
   function currentTitle() {
-    const map = { '/':'概览', '/sources':'音源管理', '/updates':'更新管理', '/records':'处理记录', '/config':'运行配置', '/login':'登录' };
+    const map = { '/':'概览', '/sources':'音源管理', '/updates':'更新管理', '/records':'处理记录', '/config':'运行配置', '/about':'关于', '/login':'登录' };
     return map[state.route] || 'LX 音源聚合网关';
   }
 
@@ -1769,6 +1870,7 @@
       case '/updates': content = renderUpdates(); break;
       case '/records': content = renderRecords(); break;
       case '/config': content = renderConfig(); break;
+      case '/about': content = renderAbout(); break;
       default: content = renderOverview();
     }
     if (state.pageLoading) {
@@ -1817,6 +1919,11 @@
     if (copyBtn) copyBtn.addEventListener('click', doCopyAddress);
     const copyLanBtn = document.getElementById('btn-copy-lan');
     if (copyLanBtn) copyLanBtn.addEventListener('click', doCopyLanAddress);
+    const copyImageBtn = document.getElementById('btn-copy-docker-image');
+    if (copyImageBtn) copyImageBtn.addEventListener('click', async () => {
+      const ok = await copyText(`${PROJECT_LINKS.image}:latest`);
+      toast(ok ? '镜像地址已复制' : '复制失败，请手动复制', ok ? 'success' : 'error');
+    });
     const dlBtn = document.getElementById('btn-download-js');
     if (dlBtn) dlBtn.addEventListener('click', doDownloadSource);
     const rotateBtn = document.getElementById('btn-rotate');
@@ -1987,6 +2094,8 @@
       } else if (state.route === '/config') {
         if (!state.overview) await refreshBase();
         await loadConfigPage();
+      } else if (state.route === '/about') {
+        await refreshSelfUpdate();
       } else {
         await refreshBase();
       }

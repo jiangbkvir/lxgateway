@@ -104,6 +104,12 @@ test('admin static app is served below /admin with flat routing', async () => {
     assert.match(nestedHtml, /id="app"/)
     assert.match(nestedHtml, /\/admin\/app\.js/)
 
+    const about = await fetch(`${baseUrl}/admin/about`)
+    assert.equal(about.status, 200)
+    const aboutHtml = await about.text()
+    assert.match(aboutHtml, /id="app"/)
+    assert.match(aboutHtml, /\/admin\/app\.js/)
+
     const assetResponse = await fetch(`${baseUrl}/admin/app.js`)
     assert.equal(assetResponse.status, 200)
     assert.match(assetResponse.headers.get('content-type') ?? '', /javascript/)
@@ -113,10 +119,16 @@ test('admin static app is served below /admin with flat routing', async () => {
     assert.match(appJs, /obfuscateSource/)
     assert.match(appJs, /execCommand\('copy'\)/)
     assert.match(appJs, /复制失败，请手动复制地址/)
+    assert.match(appJs, /关于/)
+    assert.match(appJs, /hub\.docker\.com/)
+    assert.match(appJs, /header-icon-link/)
 
     const cssResponse = await fetch(`${baseUrl}/admin/styles.css`)
     assert.equal(cssResponse.status, 200)
     assert.match(cssResponse.headers.get('content-type') ?? '', /css/)
+    const css = await cssResponse.text()
+    assert.match(css, /\.header-icon-link/)
+    assert.match(css, /\.about-meta-grid/)
 
     const legacy = await fetch(`${baseUrl}/web/admin-ui/app.js`, {
       redirect: 'manual',
