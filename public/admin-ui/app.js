@@ -20,6 +20,9 @@
     updates: [],
     records: [],
     runtime: null,
+    selfUpdate: null,
+    selfUpdateBusy: false,
+    selfUpdatePoll: null,
     sourceUrl: '',
     lanSourceUrl: '',
     lanOrigin: '',
@@ -55,6 +58,7 @@
   }
   function pagePath(route) { return route === '/' ? '/admin/' : '/admin' + route; }
   function navigate(route, replace) {
+    stopSelfUpdatePoll();
     route = normalizePath(route.startsWith('/admin') ? route : ('/admin' + (route.startsWith('/') ? route : '/' + route)));
     state.route = route;
     const url = pagePath(route);
@@ -184,6 +188,46 @@
     if (updates && updates.code === 0) {
       state.updates = updates.records || [];
     }
+  }
+
+  async function refreshSelfUpdate() {
+    const data = await apiFetch('/api/admin/system/update');
+    if (data && data.code === 0) {
+      state.selfUpdate = data;
+      state.selfUpdateBusy = Boolean(data.running);
+      return data;
+    }
+    return null;
+  }
+
+  function stopSelfUpdatePoll() {
+    if (state.selfUpdatePoll) {
+      clearTimeout(state.selfUpdatePoll);
+      state.selfUpdatePoll = null;
+    }
+  }
+
+  function scheduleSelfUpdatePoll(delay = 2500) {
+    stopSelfUpdatePoll();
+    state.selfUpdatePoll = setTimeout(async () => {
+      state.selfUpdatePoll = null;
+      const wasBusy = state.selfUpdateBusy;
+      try {
+        const data = await refreshSelfUpdate();
+        if (state.route === '/updates') render();
+        if (data && data.running) {
+          state.selfUpdateBusy = true;
+          scheduleSelfUpdatePoll();
+        } else if (wasBusy) {
+          // 本进程重启前发出的更新已完成
+          state.selfUpdateBusy = false;
+          toast('系统更新流程已结束，请刷新确认版本', 'success');
+        }
+      } catch {
+        // 更新时服务会短暂中断，继续重试直到恢复
+        scheduleSelfUpdatePoll(3000);
+      }
+    }, delay);
   }
 
   async function refreshRanking() {
@@ -555,6 +599,92 @@
   }
 
   // updates actions
+  async function doCheckSelfUpdate() {
+    const btn = document.getElementById('btn-check-self-update');
+    if (btn) { btn.disabled = true; btn.textContent = '检查中…'; }
+    try {
+      const result = await apiFetch('/api/admin/system/check', { method:'POST' });
+      if (result.code === 0 && result.latest) {
+        await refreshSelfUpdate();
+        if (!result.latest.version) toast(result.latest.error || '检查更新失败', 'error');
+        else if (result.latest.updateAvailable) toast(`发现新版本 ${result.latest.version}`, 'success');
+        else toast('当前已是最新版本', 'info');
+        render();
+      } else {
+        toast(result.message || '检查更新失败', 'error');
+      }
+    } catch (e) {
+      toast('检查更新失败：' + (e && e.message ? e.message : e), 'error');
+    } finally {
+      const el = document.getElementById('btn-check-self-update');
+      if (el) { el.disabled = false; el.textContent = '检查更新'; }
+    }
+  }
+
+  function doApplySelfUpdate() {
+    const latest = (state.selfUpdate && state.selfUpdate.latest) || {};
+    openModal({
+      title: '确认更新系统',
+      message: `将从 ${(state.selfUpdate && state.selfUpdate.currentVersion) || '当前版本'} 升级到 ${latest.version || '最新版本'}。更新期间服务会短暂中断，容器会自动重建，数据与音源脚本保持不动。`,
+      confirmText: '开始更新',
+      cancelText: '取消',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await apiFetch('/api/admin/system/update', { method:'POST' });
+          if (result.code !== 0) {
+            toast(result.message || '更新启动失败', 'error');
+            return false;
+          }
+          if (result.ok === false) {
+            toast(result.error || '更新启动失败', 'error');
+            return false;
+          }
+          state.selfUpdateBusy = true;
+          toast('更新助手已启动，服务即将重启', 'success');
+          scheduleSelfUpdatePoll(2500);
+          render();
+          return true;
+        } catch (e) {
+          // 旧容器被停止时请求可能中断，只要已发出就按更新中处理。
+          state.selfUpdateBusy = true;
+          scheduleSelfUpdatePoll(2500);
+          toast('更新已启动，等待服务恢复…', 'info');
+          return true;
+        }
+      }
+    });
+  }
+
+  function doRollbackSelfUpdate() {
+    openModal({
+      title: '确认回滚',
+      message: '将停止当前容器并恢复上一个版本的容器。回滚期间服务会短暂中断。',
+      confirmText: '回滚',
+      cancelText: '取消',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await apiFetch('/api/admin/system/update/rollback', { method:'POST' });
+          if (result.code !== 0 || result.ok === false) {
+            toast(result.message || result.error || '回滚启动失败', 'error');
+            return false;
+          }
+          state.selfUpdateBusy = true;
+          toast('回滚助手已启动，服务即将重启', 'success');
+          scheduleSelfUpdatePoll(2500);
+          render();
+          return true;
+        } catch (e) {
+          state.selfUpdateBusy = true;
+          scheduleSelfUpdatePoll(2500);
+          toast('回滚已启动，等待服务恢复…', 'info');
+          return true;
+        }
+      }
+    });
+  }
+
   async function doSyncNow() {
     const btn = document.getElementById('sync-now-btn');
     if (btn) { btn.disabled = true; btn.textContent = '同步中…'; }
@@ -1073,6 +1203,86 @@
     </div>`;
   }
 
+  function renderSelfUpdateCard() {
+    const s = state.selfUpdate || {};
+    const latest = s.latest || {};
+    const history = Array.isArray(s.history) ? s.history.slice().reverse() : [];
+    const logs = Array.isArray(s.logs) ? s.logs.slice(-40) : [];
+    const busy = Boolean(s.running || state.selfUpdateBusy);
+    const dockerOk = Boolean(s.dockerAvailable);
+    const updateAvailable = Boolean(latest.updateAvailable);
+    const versionText = s.currentVersion ? esc(s.currentVersion) : '-';
+    const latestText = latest.version ? esc(latest.version) : (latest.checkedAt ? '已是最新' : '未检查');
+    const latestHint = latest.checkedAt ? `检查于 ${esc(fmtTime(latest.checkedAt, false))}` : '点击「检查更新」获取最新版本';
+    const logHtml = logs.length ? logs.map(item => {
+      const tone = item.level === 'error' ? 'log-error' : (item.level === 'warn' ? 'log-warn' : '');
+      return `<div class="log-line ${tone}"><span class="log-time">${esc(fmtTime(item.time))}</span><span>${esc(item.message)}</span></div>`;
+    }).join('') : '<div class="log-empty">暂无更新日志</div>';
+    const historyRows = history.length ? history.map(row => `
+      <tr>
+        <td>${esc(fmtTime(row.time))}</td>
+        <td>${esc(row.fromVersion || '-')}</td>
+        <td>${esc(row.toVersion || '-')}</td>
+        <td><span class="tag ${row.ok ? 'tag-success' : 'tag-danger'}">${row.ok ? (row.rolledBack ? '已回滚' : '成功') : '失败'}</span></td>
+        <td class="small-text muted">${esc(row.error || row.toImage || '-')}</td>
+      </tr>`).join('') : '<tr><td class="empty-cell" colspan="5">暂无更新记录</td></tr>';
+    return `
+    <div class="gateway-card">
+      <div class="card-header">
+        <div class="card-heading">
+          <div>
+            <h2>系统更新</h2>
+            <p>版本号随镜像构建自动注入，可直接在页面拉取新镜像并重建容器</p>
+          </div>
+          <div class="toolbar-row">
+            <button class="btn" id="btn-check-self-update" ${busy ? 'disabled' : ''}>${busy ? '更新中…' : '检查更新'}</button>
+            <button class="btn btn-primary" id="btn-apply-self-update" ${(!dockerOk || !updateAvailable || busy) ? 'disabled' : ''}>立即更新</button>
+            <button class="btn btn-ghost" id="btn-rollback-self-update" ${(!dockerOk || busy) ? 'disabled' : ''}>回滚</button>
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="grid-4" style="grid-template-columns: repeat(4,minmax(0,1fr));">
+          <div class="stat-card">
+            <span class="stat-label">当前版本</span>
+            <strong class="stat-value" style="font-size:20px">${versionText}</strong>
+            <span class="stat-hint">运行中的镜像版本</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">最新版本</span>
+            <strong class="stat-value" style="font-size:20px">${latestText}</strong>
+            <span class="stat-hint">${latestHint}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">更新状态</span>
+            <strong class="stat-value" style="font-size:20px">${busy ? '更新中' : (updateAvailable ? '可更新' : '已最新')}</strong>
+            <span class="stat-hint">${s.lastSuccess ? `上次成功：${esc(fmtTime(s.lastSuccess, false))}` : '尚未自动更新过'}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Docker 权限</span>
+            <strong class="stat-value" style="font-size:20px">${dockerOk ? '可自动更新' : '未挂载 socket'}</strong>
+            <span class="stat-hint">${dockerOk ? '已挂载 Docker Socket' : '需挂载 /var/run/docker.sock'}</span>
+          </div>
+        </div>
+        ${s.lastError ? `<div class="inline-alert danger" style="margin-top:14px">上次错误：${esc(s.lastError)}</div>` : ''}
+        ${!dockerOk ? `<div class="inline-alert" style="margin-top:14px">未检测到 Docker Socket，自动更新不可用。请在部署时挂载 <code>/var/run/docker.sock:/var/run/docker.sock</code>。容器重建后仍保留数据库与音源脚本卷。</div>` : ''}
+        ${busy ? `<div class="inline-alert" style="margin-top:14px"><span class="spin-inline dark"></span>更新助手正在执行，服务会短暂中断，页面会自动重连并刷新状态。</div>` : ''}
+        <div class="log-block" style="margin-top:14px">${logHtml}</div>
+      </div>
+      <div class="card-header" style="border-top:1px solid #f0f2f7">
+        <div class="card-heading"><div><h2 style="font-size:15px">更新记录</h2><p>保留最近 20 次自动更新与回滚结果</p></div></div>
+      </div>
+      <div class="card-body">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th style="width:170px">时间</th><th style="width:120px">原版本</th><th style="width:120px">目标版本</th><th style="width:100px">结果</th><th>详情</th></tr></thead>
+            <tbody>${historyRows}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderUpdates() {
     const o = state.overview || {};
     const logs = state.updates || [];
@@ -1092,6 +1302,7 @@
 
     return `
     <div class="page-stack">
+      ${renderSelfUpdateCard()}
       <div class="gateway-card">
         <div class="card-header">
           <div class="card-heading">
@@ -1634,6 +1845,12 @@
     // updates
     const syncBtn = document.getElementById('sync-now-btn');
     if (syncBtn) syncBtn.addEventListener('click', doSyncNow);
+    const checkUpdateBtn = document.getElementById('btn-check-self-update');
+    if (checkUpdateBtn) checkUpdateBtn.addEventListener('click', doCheckSelfUpdate);
+    const applyUpdateBtn = document.getElementById('btn-apply-self-update');
+    if (applyUpdateBtn) applyUpdateBtn.addEventListener('click', doApplySelfUpdate);
+    const rollbackUpdateBtn = document.getElementById('btn-rollback-self-update');
+    if (rollbackUpdateBtn) rollbackUpdateBtn.addEventListener('click', doRollbackSelfUpdate);
     const clearUpdates = document.getElementById('btn-clear-updates');
     if (clearUpdates) clearUpdates.addEventListener('click', doClearUpdates);
 
@@ -1762,6 +1979,8 @@
         await refreshRanking();
       } else if (state.route === '/updates') {
         await refreshBase();
+        await refreshSelfUpdate();
+        if (state.selfUpdateBusy) scheduleSelfUpdatePoll();
       } else if (state.route === '/records') {
         if (!state.overview) await refreshBase();
         await refreshRecords();

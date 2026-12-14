@@ -122,6 +122,32 @@ musicScript/
 
 > 提示：如果只用 `-v ./data:/app/data` 而不单独挂载 `musicScript`，脚本会存放在 `data/musicScript` 下，同样能持久化；单独挂载的好处是脚本目录可以独立备份、迁移或人工查看。
 
+## 自动更新
+
+后台「更新管理」页会读取 GitHub Release，与当前镜像的 `APP_VERSION` 比较；有新版本时点击「立即更新」即可拉取新镜像并重建容器，无需手动删镜像重拉。
+
+自动更新依赖宿主机的 Docker 守护进程，需要在 Compose 中额外挂载 socket，并保证容器名固定：
+
+```yaml
+services:
+  lxgateway:
+    image: jiangbkvir/lxgateway:latest
+    container_name: lxgateway
+    restart: unless-stopped
+    ports:
+      - "9530:3000"
+    volumes:
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+- 未挂载 Docker socket 时，更新页仍可检查版本，但会提示「不可用」，需要手动更新镜像。
+- 更新按当前容器的名称、端口、环境变量、挂载和重启策略重建；建议固定 `container_name`，便于确认和日常运维。
+- 更新过程由一次性助手容器完成：重命名并停止旧容器 → 用新镜像创建并启动新容器；失败时自动删除新容器、恢复并启动旧容器。
+- 版本号来自 CI 镜像构建参数：发布 `v1.2.3` 标签时镜像标签与 `APP_VERSION` 均为 `1.2.3`；非标签构建为 `0.0.0-dev-<sha>`，不会提示升级。
+- 检查版本走网关自身仓库，可用 `GATEWAY_REPO=owner/repo` 覆盖；更新记录写入 `data/self-update.json`，详细日志写入 `data/self-update.log`，容器重建后仍可查看。
+- 更新完成后 Compose 可能与实际容器状态短暂不一致，属预期；不要同时执行 `docker compose up -d`，避免与助手容器竞争。
+
 ## 工作原理
 
 1. 启动时和每隔「定时同步间隔」小时检查上游最新 release；可在后台关闭启动同步。
@@ -202,6 +228,10 @@ musicScript/
 | `MUSIC_SCRIPT_DIR` | `<DATA_DIR>/musicScript` | 下载音源脚本持久化目录 |
 | `INIT_TIMEOUT_MS` | `5000` | 音源脚本初始化超时 |
 | `SESSION_TTL_HOURS` | `168` | 后台登录会话有效期 |
+| `APP_VERSION` | 由镜像构建写入 | 当前版本号，用于自动更新比较；源码本地运行时回退到 `package.json` |
+| `GATEWAY_REPO` | `jiangbkvir/lxgateway` | 自动更新检查所用的 GitHub 仓库，格式 `owner/repo` |
+| `GATEWAY_API_URL` | `<GATEWAY_REPO> 对应的 GitHub API` | 覆盖版本检查接口地址，便于自建镜像或镜像仓库 |
+| `DOCKER_HOST_SOCKET` | `/var/run/docker.sock` | Docker socket 路径，容器内一般保持默认 |
 
 ## CI 与镜像构建
 

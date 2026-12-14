@@ -27,6 +27,13 @@ import {
   clearUpdates,
 } from '../store/index.js'
 import { getSyncStatus, rescheduleSync, syncRelease } from '../lx/updater.js'
+import {
+  checkForUpdate,
+  getSelfUpdateProgress,
+  getSelfUpdateStatus,
+  performRollback,
+  performSelfUpdate,
+} from '../self-update/index.js'
 import { getCacheStats, testSource, invalidateCache } from '../gateway/resolver.js'
 import { invalidateScriptCache } from '../gateway/script-cache.js'
 import { inspectScript } from '../lx/runtime.js'
@@ -565,6 +572,43 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   if (pathname === '/api/admin/updates/clear' && req.method === 'POST') {
     clearUpdates()
     return json(res, 200, { code: 0 })
+  }
+
+  if (pathname === '/api/admin/system/update' && req.method === 'GET') {
+    const status = await getSelfUpdateStatus()
+    return json(res, 200, { code: 0, ...status })
+  }
+
+  if (pathname === '/api/admin/system/check' && req.method === 'POST') {
+    try {
+      const latest = await checkForUpdate(true)
+      return json(res, 200, { code: 0, latest })
+    } catch (error) {
+      return json(res, 500, { code: 1, message: errorMessage(error) })
+    }
+  }
+
+  if (pathname === '/api/admin/system/update' && req.method === 'POST') {
+    try {
+      const result = await performSelfUpdate()
+      return json(res, 200, { code: 0, ...result })
+    } catch (error) {
+      return json(res, 500, { code: 1, message: errorMessage(error) })
+    }
+  }
+
+  if (pathname === '/api/admin/system/update/status' && req.method === 'GET') {
+    const progress = await getSelfUpdateProgress()
+    return json(res, 200, { code: 0, ...progress })
+  }
+
+  if (pathname === '/api/admin/system/update/rollback' && req.method === 'POST') {
+    try {
+      const result = await performRollback()
+      return json(res, 200, { code: 0, ...result })
+    } catch (error) {
+      return json(res, 500, { code: 1, message: errorMessage(error) })
+    }
   }
 
   return json(res, 404, { code: 1, message: '接口不存在' })

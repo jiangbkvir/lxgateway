@@ -1,6 +1,9 @@
 FROM node:22-alpine
 
+ARG APP_VERSION=0.0.0-dev
+
 ENV NODE_ENV=production \
+    APP_VERSION=$APP_VERSION \
     HOST=0.0.0.0 \
     PORT=3000 \
     TZ=Asia/Shanghai \

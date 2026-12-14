@@ -169,6 +169,17 @@ tr:hover td { background:#f7f8ff; }
 .selected-file { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding:10px 12px; border:1px solid var(--gateway-line); border-radius:10px; background:#fff; font-size:12px; }
 .json-block { max-height:330px; overflow:auto; margin:12px 0 0; padding:14px; border-radius:10px; background:#171b2e; color:#ced5f6; white-space:pre-wrap; word-break:break-all; font:12px/1.6 "SFMono-Regular", Consolas, monospace; }
 
+.inline-alert { padding:10px 14px; border-radius:10px; border:1px solid #e3e7f0; background:#f6f8fc; color:#45506b; font-size:13px; line-height:1.6; }
+.inline-alert.danger { border-color:#f6d6db; background:#fff6f7; color:#cf4c5f; }
+.inline-alert code { font-size:12px; }
+
+.log-block { max-height:300px; overflow:auto; padding:12px 14px; border-radius:10px; background:#171b2e; color:#ced5f6; font:12px/1.7 "SFMono-Regular", Consolas, monospace; }
+.log-line { display:flex; gap:10px; white-space:pre-wrap; word-break:break-all; }
+.log-line .log-time { flex:none; color:#8b93b5; }
+.log-line.log-error { color:#ff9aa6; }
+.log-line.log-warn { color:#ffd58a; }
+.log-empty { color:#8b93b5; }
+
 /* login */
 .login-bg { min-height:100vh; display:grid; place-items:center; padding:24px; background: radial-gradient(circle at 16% 10%, rgba(114,127,255,0.34), transparent 30%), radial-gradient(circle at 85% 84%, rgba(85,214,224,0.22), transparent 28%), #111527; }
 .login-card { width:min(400px, 100%); padding:32px; border:1px solid rgba(255,255,255,0.1); border-radius:20px; background: rgba(255,255,255,0.98); box-shadow:0 34px 90px rgba(0,0,0,0.35); }
