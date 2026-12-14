@@ -23,6 +23,7 @@ export interface RuntimeConfig {
   requestTimeoutMs: number
   maxParallelCandidates: number
   hedgeDelayMs: number
+  alwaysHighestQuality: boolean
   healthScoreHalfLifeHours: number
   maxRecordAgeDays: number
   maxRecordRows: number
@@ -137,7 +138,9 @@ export interface ResolveResult {
   coalesced?: boolean
   proxied?: boolean
   playlist?: boolean
+  requestedQuality?: string | null
   quality?: string
+  actualQuality?: string | null
   urlHost?: string
   contentType?: string
   contentLength?: number | null
@@ -219,6 +222,7 @@ export interface RecordEntry {
   source?: string
   action?: string
   quality?: string | null
+  actualQuality?: string | null
   song?: string | null
   name?: string | null
   success: boolean

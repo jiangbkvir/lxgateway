@@ -257,6 +257,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         requestTimeoutMs: runtimeConfig.requestTimeoutMs,
         maxParallelCandidates: runtimeConfig.maxParallelCandidates,
         hedgeDelayMs: runtimeConfig.hedgeDelayMs,
+        alwaysHighestQuality: runtimeConfig.alwaysHighestQuality,
         healthScoreHalfLifeHours: runtimeConfig.healthScoreHalfLifeHours,
         maxRecordAgeDays: runtimeConfig.maxRecordAgeDays,
         maxRecordRows: runtimeConfig.maxRecordRows,
@@ -306,6 +307,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       'requestTimeoutMs',
       'maxParallelCandidates',
       'hedgeDelayMs',
+      'alwaysHighestQuality',
       'healthScoreHalfLifeHours',
       'maxRecordAgeDays',
       'maxRecordRows',
@@ -314,7 +316,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     for (const key of allowedKeys) {
       if (body[key] === undefined) continue
       if (key === 'syncIntervalHours') updates[key] = Number(body[key])
-      else if (key === 'verifyPlayback' || key === 'mediaProxy' || key === 'obfuscateSource') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
+      else if (key === 'verifyPlayback' || key === 'mediaProxy' || key === 'obfuscateSource' || key === 'alwaysHighestQuality') updates[key] = body[key] !== false && String(body[key]).toLowerCase() !== 'false'
       else if (key === 'sourceName') {
         const value = String(body[key] ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 80)
         updates[key] = value || runtimeDefaults.sourceName
@@ -372,6 +374,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         Object.assign(draft, updates as Partial<RuntimeConfig>)
       })
       if (updates.syncIntervalHours !== undefined) await rescheduleSync()
+      if (updates.alwaysHighestQuality !== undefined) invalidateCache()
     }
     const nextConfig = await readRuntimeConfig()
     return json(res, 200, {

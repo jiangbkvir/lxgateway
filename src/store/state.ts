@@ -107,6 +107,7 @@ function defaultRuntimeSettings(): RuntimeConfig {
     requestTimeoutMs: runtimeDefaults.requestTimeoutMs,
     maxParallelCandidates: runtimeDefaults.maxParallelCandidates,
     hedgeDelayMs: runtimeDefaults.hedgeDelayMs,
+    alwaysHighestQuality: runtimeDefaults.alwaysHighestQuality,
     healthScoreHalfLifeHours: runtimeDefaults.healthScoreHalfLifeHours,
     maxRecordAgeDays: runtimeDefaults.maxRecordAgeDays,
     maxRecordRows: runtimeDefaults.maxRecordRows,
@@ -135,6 +136,7 @@ export async function readRuntimeConfig(): Promise<RuntimeConfig> {
   if (result.requestTimeoutMs < 1000) result.requestTimeoutMs = runtimeDefaults.requestTimeoutMs
   if (result.maxParallelCandidates < 1) result.maxParallelCandidates = runtimeDefaults.maxParallelCandidates
   if (result.hedgeDelayMs < 0) result.hedgeDelayMs = runtimeDefaults.hedgeDelayMs
+  if (typeof result.alwaysHighestQuality !== 'boolean') result.alwaysHighestQuality = runtimeDefaults.alwaysHighestQuality
   if (result.healthScoreHalfLifeHours < 1) result.healthScoreHalfLifeHours = runtimeDefaults.healthScoreHalfLifeHours
   if (result.maxRecordAgeDays < 1) result.maxRecordAgeDays = runtimeDefaults.maxRecordAgeDays
   if (result.maxRecordRows < 1) result.maxRecordRows = runtimeDefaults.maxRecordRows

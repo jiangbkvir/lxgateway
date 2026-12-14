@@ -46,6 +46,7 @@ test('runtime configuration is persisted in database and returned through admin 
       verifyPlayback: true,
       verifyTimeoutMs: 5000,
       mediaProxy: true,
+      alwaysHighestQuality: true,
       cooldownSeconds: 300,
       failureThreshold: 3,
       resolveBudgetMs: 22000,
@@ -73,6 +74,7 @@ test('runtime configuration is persisted in database and returned through admin 
         verifyPlayback: false,
         verifyTimeoutMs: 2500,
         mediaProxy: false,
+        alwaysHighestQuality: false,
         cooldownSeconds: 60,
         failureThreshold: 2,
         resolveBudgetMs: 12000,
@@ -96,6 +98,7 @@ test('runtime configuration is persisted in database and returned through admin 
     assert.equal(updatedBody.config.verifyPlayback, false)
     assert.equal(updatedBody.config.verifyTimeoutMs, 2500)
     assert.equal(updatedBody.config.mediaProxy, false)
+    assert.equal(updatedBody.config.alwaysHighestQuality, false)
     assert.equal(updatedBody.config.resolveBudgetMs, 12000)
     assert.equal(updatedBody.config.maxParallelCandidates, 1)
     assert.equal(updatedBody.config.hedgeDelayMs, 0)
@@ -106,6 +109,7 @@ test('runtime configuration is persisted in database and returned through admin 
     const checkedBody = await checkResponse.json()
     assert.equal(checkedBody.config.syncIntervalHours, 8)
     assert.equal(checkedBody.config.githubToken, '********')
+    assert.equal(checkedBody.config.alwaysHighestQuality, false)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

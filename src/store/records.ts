@@ -9,6 +9,7 @@ interface RecordRow {
   source: string
   action: string
   quality: string | null
+  actual_quality: string | null
   song: string | null
   name: string | null
   success: number
@@ -37,6 +38,7 @@ function publicRecord(row: RecordRow): RecordEntry {
     source: row.source,
     action: row.action,
     quality: row.quality,
+    actualQuality: row.actual_quality,
     song: row.song,
     name: row.name,
     success: Boolean(row.success),
@@ -54,16 +56,17 @@ function publicRecord(row: RecordRow): RecordEntry {
 export function appendRecord(entry: RecordEntry): void {
   db().prepare(`
     INSERT INTO records (
-      request_id, time, source, action, quality, song, name, success,
+      request_id, time, source, action, quality, actual_quality, song, name, success,
       source_key, url_host, content_type, content_length, verified, cached,
       duration_ms, attempts
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     String(entry.id ?? crypto.randomUUID()),
     String(entry.time ?? new Date().toISOString()),
     String(entry.source ?? ''),
     String(entry.action ?? 'musicUrl'),
     entry.quality ?? null,
+    entry.actualQuality ?? null,
     entry.song ?? null,
     entry.name ?? null,
     entry.success ? 1 : 0,

@@ -117,3 +117,97 @@ test('ranking is deterministic when scores are otherwise equal', () => {
   const two = rankSources(state, 'kw', '128k', {}).map(item => item.key)
   assert.deepEqual(one, two)
 })
+
+test('alwaysHighestQuality ranks the highest quality tier first regardless of requested quality', () => {
+  const low = source('low.js', ['128k', '320k'])
+  const high = source('high.js', ['128k', 'flac', 'flac24bit'])
+  const generic = source('generic.js', [])
+  const state = stateWith([low, high, generic], {
+    [sourceKeyOf(low)]: { kw: healthOf({ successCount: 50, avgMs: 50, score: 80 }) },
+    [sourceKeyOf(high)]: { kw: healthOf({ successCount: 1, avgMs: 2000, score: 0 }) },
+  })
+
+  const ranked = rankSources(state, 'kw', '128k', { alwaysHighestQuality: true, healthScoreHalfLifeHours: 72 })
+  assert.equal(ranked[0].key, sourceKeyOf(high))
+  assert.equal(ranked[0].rank, 1)
+  assert.equal(ranked[0].effectiveQuality, 'flac24bit')
+  assert.equal(ranked[0].qualityLevel, 5)
+  assert.equal(ranked[1].key, sourceKeyOf(low))
+  assert.equal(ranked[1].effectiveQuality, '320k')
+
+  const genericItem = ranked.find(item => item.key === sourceKeyOf(generic))
+  assert.ok(genericItem)
+  assert.equal(genericItem.eligible, true)
+  assert.equal(genericItem.qualitySupported, true)
+  assert.equal(genericItem.effectiveQuality, '128k')
+  assert.ok((genericItem.rank ?? 0) > (ranked[1].rank ?? 0))
+})
+
+test('alwaysHighestQuality falls back to the next tier when the highest tier is cooling down', () => {
+  const top = source('top.js', ['flac24bit'])
+  const next = source('next.js', ['flac'])
+  const state = stateWith([top, next], {
+    [sourceKeyOf(top)]: {
+      kw: healthOf({ failures: 3, until: new Date(Date.now() + 300000).toISOString() }),
+    },
+  })
+
+  const available = rankSources(
+    state,
+    'kw',
+    '128k',
+    { alwaysHighestQuality: true, healthScoreHalfLifeHours: 72 },
+    { includeUnavailable: false },
+  )
+  assert.deepEqual(available.map(item => item.key), [sourceKeyOf(next)])
+  assert.equal(available[0].effectiveQuality, 'flac')
+
+  const all = rankSources(state, 'kw', '128k', { alwaysHighestQuality: true, healthScoreHalfLifeHours: 72 })
+  const topItem = all.find(item => item.key === sourceKeyOf(top))
+  assert.equal(topItem?.skipReason, 'cooldown')
+  assert.equal(topItem?.rank, null)
+})
+
+test('alwaysHighestQuality keeps health and risk ordering within the same quality tier', () => {
+  const healthy = source('healthy.js', ['flac'])
+  const risky = source('risky.js', ['flac'])
+  const state = stateWith([risky, healthy], {
+    [sourceKeyOf(healthy)]: { kw: healthOf({ successCount: 10, avgMs: 150, score: 60 }) },
+    [sourceKeyOf(risky)]: {
+      kw: healthOf({ failures: 1, successCount: 1, failCount: 4, avgMs: 3000, score: -20 }),
+    },
+  })
+
+  const ranked = rankSources(
+    state,
+    'kw',
+    '128k',
+    { alwaysHighestQuality: true, healthScoreHalfLifeHours: 72 },
+    { includeUnavailable: false },
+  )
+  assert.deepEqual(ranked.map(item => item.key), [sourceKeyOf(healthy), sourceKeyOf(risky)])
+})
+
+test('disabling alwaysHighestQuality keeps requested quality priority and nearest fallback', () => {
+  const low = source('low.js', ['128k'])
+  const mid = source('mid.js', ['320k'])
+  const high = source('high.js', ['flac24bit'])
+  const state = stateWith([high, low, mid], {
+    [sourceKeyOf(mid)]: { kw: healthOf({ successCount: 100, avgMs: 50, score: 80 }) },
+    [sourceKeyOf(high)]: { kw: healthOf({ successCount: 100, avgMs: 50, score: 80 }) },
+  })
+
+  const ranked = rankSources(
+    state,
+    'kw',
+    '320k',
+    { alwaysHighestQuality: false, healthScoreHalfLifeHours: 72 },
+    { includeUnavailable: false },
+  )
+  assert.deepEqual(ranked.map(item => item.key), [sourceKeyOf(mid), sourceKeyOf(high), sourceKeyOf(low)])
+  assert.equal(ranked[0].qualityMatch, 3)
+  assert.equal(ranked[0].effectiveQuality, '320k')
+  assert.equal(ranked[1].qualityMatch, 1)
+  assert.equal(ranked[1].effectiveQuality, 'flac24bit')
+  assert.equal(ranked[2].effectiveQuality, '128k')
+})

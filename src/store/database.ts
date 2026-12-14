@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS records (
   source TEXT NOT NULL,
   action TEXT NOT NULL,
   quality TEXT,
+  actual_quality TEXT,
   song TEXT,
   name TEXT,
   success INTEGER NOT NULL,
@@ -136,6 +137,7 @@ export async function openDatabase(): Promise<DatabaseSync> {
     ['content_length', 'INTEGER'],
     ['verified', 'INTEGER NOT NULL DEFAULT 0'],
     ['cached', 'INTEGER NOT NULL DEFAULT 0'],
+    ['actual_quality', 'TEXT'],
   ]) {
     if (!recordColumns.includes(column)) database.exec(`ALTER TABLE records ADD COLUMN ${column} ${definition}`)
   }

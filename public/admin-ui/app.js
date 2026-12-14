@@ -767,6 +767,7 @@
       verifyPlayback: bool('cfg-verifyPlayback'),
       verifyTimeoutMs: num('cfg-verifyTimeoutMs', 5000),
       mediaProxy: bool('cfg-mediaProxy'),
+      alwaysHighestQuality: bool('cfg-alwaysHighestQuality'),
       cooldownSeconds: num('cfg-cooldownSeconds', 300),
       failureThreshold: num('cfg-failureThreshold', 3),
       resolveBudgetMs: num('cfg-resolveBudgetMs', 22000),
@@ -1110,6 +1111,7 @@
     const list = orderedSources();
     const qOpts = qualityOptions();
     if (!qOpts.includes(state.sourcesQuality)) state.sourcesQuality = qOpts[0] || '128k';
+    const alwaysHighest = state.runtime ? state.runtime.alwaysHighestQuality !== false : true;
     const parallelCount = Number((state.runtime && state.runtime.maxParallelCandidates) ?? 2);
     const parallelDelay = Number((state.runtime && state.runtime.hedgeDelayMs) ?? 350);
     const parallelLabel = parallelCount > 1 ? `并发竞争 ${parallelCount} · 延迟 ${parallelDelay}ms` : '严格串行';
@@ -1123,6 +1125,9 @@
       const avg = h.avgMs ? Math.round(h.avgMs) + 'ms' : '-';
       const last = h.lastSuccess ? fmtTime(h.lastSuccess, false) : '-';
       const qs = (((s.platforms||{})[state.sourcesPlatform]||{}).qualitys) || [];
+      const effectiveQuality = alwaysHighest && r && r.effectiveQuality
+        ? `<div class="small-text muted" style="margin-top:4px">将使用 ${esc(r.effectiveQuality)}</div>`
+        : '';
       const rankCell = (r && r.rank)
         ? `<span class="tag ${r.rank===1?'tag-success':'tag-info'}">${esc(rankLabel(s.key))}</span>`
         : `<span class="muted small-text" title="${esc(rankLabel(s.key))}">—</span>`;
@@ -1142,7 +1147,7 @@
               <span>${esc(s.category || '')} / ${esc(s.fileName || '')}</span>
             </div>
           </td>
-          <td><div class="tag-stack">${qs.length ? qs.map(q => `<span class="tag tag-info">${esc(q)}</span>`).join('') : '<span class="muted small-text">-</span>'}</div></td>
+          <td><div class="tag-stack">${qs.length ? qs.map(q => `<span class="tag tag-info">${esc(q)}</span>`).join('') : '<span class="muted small-text">-</span>'}</div>${effectiveQuality}</td>
           <td class="small-text">${Number((r&&r.score)||0).toFixed ? Number((r&&r.score)||0).toFixed(1) : Number((r&&r.score)||0)}</td>
           <td class="small-text">${esc(sr)}</td>
           <td class="small-text">${Number(h.successCount||0)}</td>
@@ -1174,8 +1179,10 @@
           </div>
 
           <div class="filter-grid">
-            <select class="select" id="sources-quality">
-              ${qOpts.map(q => `<option value="${esc(q)}" ${state.sourcesQuality===q?'selected':''}>按 ${esc(q)}</option>`).join('')}
+            <select class="select" id="sources-quality" ${alwaysHighest ? 'disabled title="已开启始终返回最高可用音质"' : ''}>
+              ${alwaysHighest
+                ? '<option value="">始终最高可用</option>'
+                : qOpts.map(q => `<option value="${esc(q)}" ${state.sourcesQuality===q?'selected':''}>按 ${esc(q)}</option>`).join('')}
             </select>
             <select class="select" id="sources-type">
               <option value="all" ${state.sourcesFilterType==='all'?'selected':''}>全部</option>
@@ -1185,7 +1192,7 @@
             <input class="input" id="sources-keyword" placeholder="搜索名称、作者、文件" value="${esc(state.sourcesKeyword)}">
             <button class="btn btn-primary" id="btn-open-upload">添加自定义音源</button>
           </div>
-          <div class="muted small-text" style="margin-bottom:10px">共 ${list.length} 个音源 · 排名即实际尝试顺序 · ${esc(parallelLabel)}</div>
+          <div class="muted small-text" style="margin-bottom:10px">共 ${list.length} 个音源 · 排名即实际尝试顺序 · ${alwaysHighest ? '始终返回最高可用音质' : `按 ${esc(state.sourcesQuality)} 请求音质匹配`} · ${esc(parallelLabel)}</div>
 
           <div class="table-wrap">
             <table>
@@ -1472,6 +1479,15 @@
     return [attempt.sourceKey || '未知音源', attempt.result, attempt.quality ? `音质 ${attempt.quality}` : '', attempt.error || '', attempt.durationMs != null ? `${attempt.durationMs}ms` : ''].filter(Boolean).join(' · ');
   }
   function shortKey(key) { const s = String(key ?? '').split('/').pop(); return s || '—'; }
+  function recordQualityHtml(row) {
+    const requested = String(row.quality || '');
+    const actual = String(row.actualQuality || '');
+    if (!requested && !actual) return '<span class="muted small-text">—</span>';
+    const changed = requested && actual && requested !== actual;
+    const label = changed ? `${requested} → ${actual}` : (actual || requested);
+    const title = `请求音质：${requested || '—'} · 实际音质：${actual || '—'}`;
+    return `<span class="tag ${changed ? 'tag-warning' : 'tag-info'}" title="${esc(title)}">${esc(label)}</span>`;
+  }
 
   function renderRecords() {
     const records = state.records || [];
@@ -1485,6 +1501,7 @@
           <td class="small-text muted">${esc(fmtTime(row.time))}</td>
           <td><span class="tag tag-info">${esc(platformLabel(row.source))}</span></td>
           <td><div class="source-cell"><strong>${esc(row.name || row.song || '未命名')}</strong><span>${esc(row.song || row.id || '')}</span></div></td>
+          <td>${recordQualityHtml(row)}</td>
           <td><div class="attempt-list">${attempts || '<span class="muted small-text">-</span>'}</div></td>
           <td>
             <span class="tag ${row.success ? 'tag-success' : 'tag-danger'}">${row.success ? '成功' : '失败'}</span>
@@ -1524,8 +1541,8 @@
 
           <div class="table-wrap">
             <table>
-              <thead><tr><th style="width:180px">时间</th><th style="width:90px">平台</th><th style="min-width:190px">歌曲</th><th style="min-width:320px">尝试链</th><th style="width:210px">结果</th><th style="width:90px">耗时</th></tr></thead>
-              <tbody>${rows || '<tr><td class="empty-cell" colspan="6">暂无记录</td></tr>'}</tbody>
+              <thead><tr><th style="width:180px">时间</th><th style="width:90px">平台</th><th style="min-width:190px">歌曲</th><th style="width:150px">音质（请求 → 实际）</th><th style="min-width:320px">尝试链</th><th style="width:210px">结果</th><th style="width:90px">耗时</th></tr></thead>
+              <tbody>${rows || '<tr><td class="empty-cell" colspan="7">暂无记录</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -1546,6 +1563,7 @@
     lanOrigin: '可选。供 LX 网页版等由服务器/容器发起导入的场景使用，例如 http://192.168.1.119:9530。留空时，用局域网 IP 打开一次后台会自动记录。容器默认没有 IPv6，因此公网 IPv6 域名在容器内无法导入。',
     obfuscateSource: '开启后音源 JS 主体会被混淆，LX 元数据注释仍保持明文；关闭后直接输出明文脚本，方便检查请求地址。',
     mediaProxy: '客户端播放网关短链，由服务端带 Range 和平台 Referer 转发；可解决防盗链、IP 绑定和地址过期。关闭后返回上游直链。',
+    alwaysHighestQuality: '开启后忽略客户端请求音质，优先选择支持最高音质的音源并返回实际音质；关闭后按客户端请求的音质优先匹配，缺失时沿用就近降级逻辑。',
     autoRank: '服务端按音质匹配、成功率、最近成功时间和平均耗时实时决定尝试顺序。',
     maxParallelCandidates: '首个候选失败后最多同时启动多少个候选救场；数值越大恢复越快，但上游压力也越大，1 表示串行。',
     hedgeDelayMs: '并发救场时相邻候选的启动间隔，避免同时打满上游；0 表示同时发起。',
@@ -1565,6 +1583,7 @@
     const proxyLines = String(c.downloadProxyTemplate || '').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     const val = (k, d='') => (c[k] === undefined || c[k] === null) ? d : c[k];
     const checked = k => c[k] ? 'checked' : '';
+    const alwaysHighest = c.alwaysHighestQuality !== false;
     return `
     <div class="page-stack">
       <div class="gateway-card">
@@ -1602,7 +1621,9 @@
             </div>
           </div>
 
-          <div class="config-alert">系统完全自动排序：优先最近成功、成功率高、响应快的音源；请求音质不可用时自动选择最接近且可播放的音质。</div>
+          <div class="config-alert">${alwaysHighest
+            ? '始终返回最高可用音质：忽略客户端请求音质，优先选择支持最高音质的音源；解析响应、日志与处理记录会同步显示实际音质。'
+            : '按客户端请求音质匹配：优先选择支持该音质的音源；请求音质不可用时自动选择最接近且可播放的音质，解析响应与处理记录会显示请求音质和实际音质。'}</div>
 
           <div class="form-grid">
             <div class="form-item">
@@ -1665,6 +1686,11 @@
               <label class="form-label">媒体代理</label>
               <div class="switch-row"><label class="switch"><input type="checkbox" id="cfg-mediaProxy" ${checked('mediaProxy')}><span class="switch-slider"></span></label></div>
               <div class="form-hint">${esc(CONFIG_HELP.mediaProxy)}</div>
+            </div>
+            <div class="form-item">
+              <label class="form-label">始终返回最高可用音质</label>
+              <div class="switch-row"><label class="switch"><input type="checkbox" id="cfg-alwaysHighestQuality" ${alwaysHighest ? 'checked' : ''}><span class="switch-slider"></span></label></div>
+              <div class="form-hint">${esc(CONFIG_HELP.alwaysHighestQuality)}</div>
             </div>
           </div>
 

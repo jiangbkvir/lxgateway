@@ -41,6 +41,7 @@ interface ResolveContext {
   action: string
   info: MusicInfo
   quality: string | null
+  alwaysHighestQuality: boolean
   controller: AbortController
   runtime: RuntimeConfig
   firstAvgMs?: number
@@ -66,6 +67,7 @@ interface ResolveMusicUrlOptions {
   requestId?: string | null
   mediaBase?: string | null
   bypassCache?: boolean
+  forceRequestedQuality?: boolean
 }
 
 interface UncachedOptions extends ResolveMusicUrlOptions {
@@ -74,6 +76,7 @@ interface UncachedOptions extends ResolveMusicUrlOptions {
   state: AppState
   runtime: RuntimeConfig
   quality: string | null
+  alwaysHighestQuality: boolean
   song: string
   name: string
   key: string
@@ -99,11 +102,12 @@ const stableStringify = (value: unknown): string => {
   return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`
 }
 
-const cacheKey = (source: Platform, action: string, quality: string | null, info: MusicInfo, release: string): string => crypto.createHash('sha256')
+const cacheKey = (source: Platform, action: string, quality: string | null, info: MusicInfo, release: string, alwaysHighestQuality: boolean): string => crypto.createHash('sha256')
   .update(stableStringify({
     source,
     action,
-    quality,
+    quality: alwaysHighestQuality ? '__highest__' : quality,
+    alwaysHighestQuality,
     music: requestMusicKey(info),
     song: requestSongKey(info),
     name: requestFingerprint(info),
@@ -220,14 +224,14 @@ function updateHealthFromAttempts(platform: Platform, attempts: ResolveAttempt[]
 }
 
 async function resolveCandidate(candidate: SourceEntry, context: ResolveContext): Promise<CandidateOutcome> {
-  const { platform, action, info, quality, controller, runtime } = context
+  const { platform, action, info, quality, alwaysHighestQuality, controller, runtime } = context
   const candidateKey = sourceKey(candidate)
   const started = Date.now()
   let call: { result: unknown; abort: () => void } | null = null
   try {
     if (signalAborted(controller)) throw new Error('aborted')
-    if (!supportsQuality(candidate, platform, quality)) throw new Error('不支持该音质')
-    const effectiveQuality = effectiveQualityFor(candidate, platform, quality) ?? quality ?? ''
+    if (!supportsQuality(candidate, platform, quality, alwaysHighestQuality)) throw new Error('不支持该音质')
+    const effectiveQuality = effectiveQualityFor(candidate, platform, quality, alwaysHighestQuality) ?? quality ?? ''
     const candidateInfo: MusicInfo = { ...info, type: effectiveQuality }
     const code = await loadScript(candidate)
     if (signalAborted(controller)) throw new Error('aborted')
@@ -468,6 +472,7 @@ export async function resolveMusicUrl({
   requestId = null,
   mediaBase = null,
   bypassCache = false,
+  forceRequestedQuality = false,
 }: ResolveMusicUrlOptions): Promise<ResolveResult> {
   const started = Date.now()
   const id = requestId ?? crypto.randomUUID()
@@ -477,7 +482,8 @@ export async function resolveMusicUrl({
   const state = await readState()
   const runtime = await readRuntimeConfig()
   const release = state.release?.tag ?? ''
-  const key = cacheKey(source, action, quality, info, release)
+  const alwaysHighestQuality = !forceRequestedQuality && Boolean(runtime.alwaysHighestQuality)
+  const key = cacheKey(source, action, quality, info, release, alwaysHighestQuality)
 
   const sharedTask = !forceSourceKey && !bypassCache ? inflight.get(key) : null
   if (sharedTask) {
@@ -494,9 +500,10 @@ export async function resolveMusicUrl({
         contentLength: shared.contentLength ?? null,
         verified: false,
         cached: false,
+        actualQuality: null,
         durationMs: Date.now() - started,
       })
-      return { ...presented, requestId: id, coalesced: true }
+      return { ...presented, requestId: id, coalesced: true, requestedQuality: quality, actualQuality: null }
     }
     appendRecord({
       time: new Date().toISOString(), id, source, action, quality, song, name,
@@ -506,21 +513,29 @@ export async function resolveMusicUrl({
       urlHost: shared.urlHost ?? hostOf(shared.url),
       contentType: shared.contentType ?? '',
       contentLength: shared.contentLength ?? null,
+      actualQuality: shared.actualQuality ?? shared.quality ?? null,
       verified: shared.verified,
       cached: true,
       durationMs: Date.now() - started,
     })
-    return { ...presented, requestId: id, cached: true, coalesced: true }
+    return {
+      ...presented,
+      requestId: id,
+      cached: true,
+      coalesced: true,
+      requestedQuality: quality,
+      actualQuality: shared.actualQuality ?? shared.quality ?? null,
+    }
   }
 
-  const task = resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, song, name, key, bypassCache })
+  const task = resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache })
   if (forceSourceKey) return task.then(result => presentResult(result, source, mediaBase, runtime, { action, info }))
   const pending = task.finally(() => inflight.delete(key))
   inflight.set(key, pending)
   return pending.then(result => presentResult(result, source, mediaBase, runtime, { action, info }))
 }
 
-async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, song, name, key, bypassCache = false }: UncachedOptions): Promise<ResolveResult> {
+async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache = false }: UncachedOptions): Promise<ResolveResult> {
   const attempts: ResolveAttempt[] = []
   const ttl = Number(runtime.cacheTtlSeconds ?? config.cacheTtlSeconds)
   if (!ttl && !forceSourceKey) cache.clear()
@@ -562,6 +577,7 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
         urlHost: cached.urlHost ?? hostOf(cachedUrl),
         contentType: cached.contentType ?? '',
         contentLength: cached.contentLength ?? null,
+        actualQuality: cached.quality,
         verified: cachedVerified,
         cached: true,
         durationMs: Date.now() - started,
@@ -573,7 +589,9 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
         requestId: id,
         cached: true,
         playlist: cachedPlaylist,
+        requestedQuality: quality,
         quality: cached.quality,
+        actualQuality: cached.quality,
         urlHost: cached.urlHost ?? hostOf(cachedUrl),
         contentType: cached.contentType ?? '',
         contentLength: cached.contentLength ?? null,
@@ -611,6 +629,7 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
     action,
     info,
     quality,
+    alwaysHighestQuality,
     runtime,
     firstAvgMs: Number(firstHealth?.avgMs ?? 0),
     firstFailures: Number(firstHealth?.failures ?? 0),
@@ -645,12 +664,20 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
     urlHost: success?.urlHost ?? '',
     contentType: success?.contentType ?? '',
     contentLength: success?.contentLength ?? null,
+    actualQuality: success?.quality ?? null,
     verified: success?.verified,
     cached: false,
     durationMs: Date.now() - started,
   })
 
-  if (!success) return { code: 1, message: '没有可用音源', requestId: id, attempts }
+  if (!success) return {
+    code: 1,
+    message: '没有可用音源',
+    requestId: id,
+    requestedQuality: quality,
+    actualQuality: null,
+    attempts,
+  }
   return {
     code: 0,
     url: success.url,
@@ -659,7 +686,9 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
     attempts,
     cached: false,
     playlist: Boolean(success.playlist),
+    requestedQuality: quality,
     quality: success.quality,
+    actualQuality: success.quality,
     urlHost: success.urlHost,
     contentType: success.contentType,
     contentLength: success.contentLength,
@@ -681,6 +710,7 @@ export async function testSource({ sourceKey: targetKey, platform, quality = '12
     action: 'musicUrl',
     info: { type: quality, musicInfo: info ?? {} },
     forceSourceKey: targetKey,
+    forceRequestedQuality: true,
   })
   return { ...result, durationMs: result.attempts?.reduce((sum, item) => sum + (item.durationMs ?? 0), 0) ?? 0 }
 }

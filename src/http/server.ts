@@ -153,12 +153,16 @@ const server = http.createServer(async (req, res) => {
       }
       const body = asRecord(parsedBody)
       const action = String(body.action)
-      console.log(`[resolve] ${String(body.source)} action=${action} type=${String(asRecord(body.info).type ?? '')} <- ${clientAddress(req)} ua="${String(req.headers['user-agent'] ?? '').slice(0, 80)}"`)
+      const info = asRecord(body.info)
+      const requestedQuality = String(info.type ?? '')
+      const qualityRequest = action === 'musicUrl'
+        ? ` requestedQuality=${requestedQuality || '-'}`
+        : ` type=${requestedQuality || '-'}`
+      console.log(`[resolve] ${String(body.source)} action=${action}${qualityRequest} <- ${clientAddress(req)} ua="${String(req.headers['user-agent'] ?? '').slice(0, 80)}"`)
       if (!isPlatform(body.source) || body.source === 'local' || !['musicUrl', 'lyric', 'pic'].includes(action)) {
         accessLog(`REJECT ${pathname} ip=${clientAddress(req)} source=${String(body.source)} action=${String(body.action)}`)
         return json(res, 400, { code: 1, message: '不支持的请求' }, corsHeaders)
       }
-      const info = asRecord(body.info)
       const result = action === 'musicUrl'
         ? await resolveMusicUrl({
             source: body.source,
@@ -169,8 +173,18 @@ const server = http.createServer(async (req, res) => {
         : action === 'lyric'
           ? await resolveLyric({ source: body.source, info })
           : await resolvePic({ source: body.source, info })
-      console.log(`[resolve] ${String(body.source)} ${action} -> code=${result.code} ${result.code === 0 ? `ok${'provider' in result && result.provider ? ` via=${result.provider}` : ''}` : String(result.message ?? '')} ${Date.now() - resolveStarted}ms`)
-      accessLog(`RESULT ${pathname} ip=${clientAddress(req)} source=${String(body.source)} action=${action} code=${result.code} ${String(result.message ?? '').slice(0, 120)} ${Date.now() - resolveStarted}ms`)
+      const actualQuality = action === 'musicUrl' && result.code === 0
+        ? String(('actualQuality' in result && result.actualQuality) || ('quality' in result && result.quality) || '')
+        : ''
+      const qualityResult = action === 'musicUrl'
+        ? ` requestedQuality=${requestedQuality || '-'} actualQuality=${actualQuality || '-'}`
+        : ''
+      const outcome = result.code === 0
+        ? `ok${'provider' in result && result.provider ? ` via=${result.provider}` : ''}`
+        : String(result.message ?? '')
+      const duration = Date.now() - resolveStarted
+      console.log(`[resolve] ${String(body.source)} ${action} -> code=${result.code} ${outcome}${qualityResult} ${duration}ms`)
+      accessLog(`RESULT ${pathname} ip=${clientAddress(req)} source=${String(body.source)} action=${action} code=${result.code}${qualityResult} ${String(result.message ?? '').slice(0, 120)} ${duration}ms`)
       return json(res, result.code === 0 ? 200 : 502, result, corsHeaders)
     }
     if (isResolveRoute) {

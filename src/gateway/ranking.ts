@@ -22,6 +22,25 @@ export const sourceKeyOf = (source: Pick<SourceEntry, 'category' | 'fileName' | 
 
 const qualityLevel = (quality: string): number => QUALITY_LEVEL[quality] ?? 4
 
+export function highestQualityFor(source: SourceEntry, platform: Platform): string | null {
+  const support = source.platforms?.[platform]?.qualitys ?? []
+  let best: string | null = null
+  let bestLevel = -1
+  for (const candidate of support) {
+    const level = qualityLevel(candidate)
+    if (level > bestLevel) {
+      best = candidate
+      bestLevel = level
+    }
+  }
+  return best
+}
+
+const highestQualityLevelFor = (source: SourceEntry, platform: Platform): number => {
+  const support = source.platforms?.[platform]?.qualitys ?? []
+  return support.reduce((max, candidate) => Math.max(max, qualityLevel(candidate)), 0)
+}
+
 export function supportsMusicUrl(source: SourceEntry, platform: Platform): boolean {
   const info = source.platforms?.[platform]
   if (!info) return false
@@ -29,9 +48,11 @@ export function supportsMusicUrl(source: SourceEntry, platform: Platform): boole
   return actions.length === 0 || actions.includes('musicUrl')
 }
 
-export function effectiveQualityFor(source: SourceEntry, platform: Platform, quality: string | null): string | null {
+export function effectiveQualityFor(source: SourceEntry, platform: Platform, quality: string | null, alwaysHighestQuality = false): string | null {
   const support = source.platforms?.[platform]?.qualitys ?? []
-  if (!quality || !support.length) return quality || null
+  if (!support.length) return quality || null
+  if (alwaysHighestQuality) return highestQualityFor(source, platform)
+  if (!quality) return null
   if (support.includes(quality)) return quality
 
   const targetLevel = qualityLevel(quality)
@@ -54,16 +75,17 @@ export function effectiveQualityFor(source: SourceEntry, platform: Platform, qua
   return best
 }
 
-export function qualityMatch(source: SourceEntry, platform: Platform, quality: string | null): number {
+export function qualityMatch(source: SourceEntry, platform: Platform, quality: string | null, alwaysHighestQuality = false): number {
   const support = source.platforms?.[platform]?.qualitys ?? []
+  if (alwaysHighestQuality) return support.length ? 3 : 1
   if (!quality) return support.length ? 2 : 1
   if (!support.length) return 1
   if (support.includes(quality)) return 3
   return effectiveQualityFor(source, platform, quality) ? 1 : 0
 }
 
-export function supportsQuality(source: SourceEntry, platform: Platform, quality: string | null): boolean {
-  return qualityMatch(source, platform, quality) > 0
+export function supportsQuality(source: SourceEntry, platform: Platform, quality: string | null, alwaysHighestQuality = false): boolean {
+  return qualityMatch(source, platform, quality, alwaysHighestQuality) > 0
 }
 
 export function isCoolingDown(state: RankingState, source: SourceEntry, platform: Platform, now = Date.now()): boolean {
@@ -117,7 +139,8 @@ function stableTiebreak(source: SourceEntry): number {
 
 export function scoreSource(state: RankingState, source: SourceEntry, platform: Platform, quality: string | null, runtime: Partial<RuntimeConfig>, now = Date.now()) {
   const stats = healthStats(state, source, platform, now, runtime)
-  const match = qualityMatch(source, platform, quality)
+  const alwaysHighestQuality = Boolean(runtime.alwaysHighestQuality)
+  const match = qualityMatch(source, platform, quality, alwaysHighestQuality)
   const qualityScore = match === 3 ? 32 : match === 2 ? 24 : match === 1 ? 12 : -100
   const reliability = stats.smoothedSuccessRate * 45
   const recency = stats.recency * 15
@@ -133,7 +156,8 @@ export function scoreSource(state: RankingState, source: SourceEntry, platform: 
     score,
     stats,
     qualityMatch: match,
-    effectiveQuality: effectiveQualityFor(source, platform, quality),
+    effectiveQuality: effectiveQualityFor(source, platform, quality, alwaysHighestQuality),
+    qualityLevel: highestQualityLevelFor(source, platform),
     breakdown: {
       quality: qualityScore,
       reliability: reliability + stableTiebreak(source) / 1000,
@@ -158,6 +182,7 @@ export interface RankedSource {
   qualitySupported: boolean
   qualityMatch: number
   effectiveQuality: string | null
+  qualityLevel: number
   skipReason: string
   score: number
   breakdown: Record<string, number>
@@ -179,6 +204,7 @@ export function rankSources(
   { includeUnavailable = true }: { includeUnavailable?: boolean } = {},
 ): RankedSource[] {
   const now = Date.now()
+  const alwaysHighestQuality = Boolean(runtime.alwaysHighestQuality)
   const avgMs = state.sources
     .filter(source => source.platforms?.[platform])
     .map(source => {
@@ -192,7 +218,7 @@ export function rankSources(
     .map<RankedSource>(source => {
       const scored = scoreSource(state, source, platform, quality, runtime, now)
       const coolingDown = isCoolingDown(state, source, platform, now)
-      const qualitySupported = supportsQuality(source, platform, quality)
+      const qualitySupported = supportsQuality(source, platform, quality, alwaysHighestQuality)
       const enabled = source.enabled !== false
       const actionSupported = supportsMusicUrl(source, platform)
       const eligible = enabled && actionSupported && qualitySupported && !coolingDown
@@ -210,6 +236,7 @@ export function rankSources(
         qualitySupported,
         qualityMatch: scored.qualityMatch,
         effectiveQuality: scored.effectiveQuality,
+        qualityLevel: scored.qualityLevel,
         skipReason: !enabled
           ? 'disabled'
           : !actionSupported
@@ -235,13 +262,16 @@ export function rankSources(
     })
     .sort((left, right) => {
       if (left.eligible !== right.eligible) return left.eligible ? -1 : 1
+      if (alwaysHighestQuality && left.qualityLevel !== right.qualityLevel) {
+        return right.qualityLevel - left.qualityLevel
+      }
       // 失败过的源仍保留为候选，但排到“最近成功”和“尚未尝试”的源之后，
       // 避免一个刚失败、只是历史分高的源继续霸占首位拖慢每次解析。
-  const risk = (item: RankedSource): number => item.consecutiveFailures > 0 ? 2 : item.successCount > 0 ? 0 : 1
+      const risk = (item: RankedSource): number => item.consecutiveFailures > 0 ? 2 : item.successCount > 0 ? 0 : 1
       if (risk(left) !== risk(right)) return risk(left) - risk(right)
-  // 同风险等级时，未经成功验证的新源排在历史成功源之后；避免一次探测失败就把新源压到最底。
-  if (left.successCount === 0 && right.successCount > 0) return 1
-  if (right.successCount === 0 && left.successCount > 0) return -1
+      // 同风险等级时，未经成功验证的新源排在历史成功源之后；避免一次探测失败就把新源压到最底。
+      if (left.successCount === 0 && right.successCount > 0) return 1
+      if (right.successCount === 0 && left.successCount > 0) return -1
       return right.score - left.score
     })
 

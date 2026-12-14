@@ -129,6 +129,7 @@ export const runtimeDefaults = {
   requestTimeoutMs: 15000,
   maxParallelCandidates: 2,
   hedgeDelayMs: 350,
+  alwaysHighestQuality: true,
   healthScoreHalfLifeHours: 72,
   maxRecordAgeDays: 30,
   maxRecordRows: 50000,
