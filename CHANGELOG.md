@@ -1,10 +1,22 @@
 
 ## Unreleased
 
+### CI/CD
+
+
+- (release) 发布记录合并区间 Git 提交
+
+
 ### Documentation
 
 
 - (deploy) 初始 compose 增加 Docker socket 挂载
+
+
+### Features
+
+
+- (gateway) 支持始终返回最高音质并展示实际音质
 
 ## v1.0.4 - 2026-12-14
 
