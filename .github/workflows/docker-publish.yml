@@ -341,11 +341,14 @@ jobs:
             exit 0
           fi
           NOTES="/tmp/release-notes.md"
-          npx -y git-cliff@2 --unreleased --strip header --output "${NOTES}" 2>/dev/null || true
-          if [[ ! -s "${NOTES}" ]] || ! grep -q '[^[:space:]]' "${NOTES}"; then
-            printf '## %s\n' "${TAG}" > "${NOTES}"
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [[ -n "${PREV_TAG}" ]]; then
+            npx -y git-cliff@2 "${PREV_TAG}..${TAG}" --strip header --output "${NOTES}" 2>/dev/null || true
           else
-            sed -i "s/^## \[unreleased\]/## ${VERSION}/" "${NOTES}"
+            npx -y git-cliff@2 "${TAG}" --strip header --output "${NOTES}" 2>/dev/null || true
+          fi
+          if [[ ! -s "${NOTES}" ]] || ! grep -q '^### ' "${NOTES}"; then
+            printf '## %s\n\n暂无更新日志\n' "${TAG}" > "${NOTES}"
           fi
           gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES}"
           echo "已创建 Release：${TAG}"

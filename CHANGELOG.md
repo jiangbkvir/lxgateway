@@ -1,4 +1,12 @@
 
+## Unreleased
+
+### Documentation
+
+
+- (deploy) 初始 compose 增加 Docker socket 挂载
+
+## v1.0.4 - 2026-12-14
 
 ### Features
 
@@ -9,8 +17,16 @@
 ### Release
 
 
+- (release) V1.0.4
+
+## v1.0.3 - 2026-12-14
+
+### Release
+
+
 - (release) V1.0.3
 
+## v1.0.2 - 2026-12-14
 
 ### Bug Fixes
 
@@ -23,6 +39,7 @@
 
 - (release) V1.0.2
 
+## v1.0.1 - 2026-12-14
 
 ### Bug Fixes
 
@@ -43,6 +60,7 @@
 
 - (release) V1.0.1
 
+## v1.0.0 - 2026-12-14
 
 ### Bug Fixes
 
