@@ -127,7 +127,7 @@ musicScript/
 
 ## 自动更新
 
-后台「更新管理」页会读取 GitHub Release，与当前镜像的 `APP_VERSION` 比较；有新版本时点击「立即更新」即可拉取新镜像并重建容器，无需手动删镜像重拉。
+后台「更新管理」页会读取 GitHub Release，与当前镜像的 `APP_VERSION` 比较；页面会展示最新版本的发布说明（更新日志），有新版本时点击「立即更新」即可拉取新镜像并重建容器，无需手动删镜像重拉。
 
 自动更新依赖宿主机的 Docker 守护进程，需要在 Compose 中额外挂载 socket，并保证容器名固定：
 
@@ -148,7 +148,7 @@ services:
 - 更新按当前容器的名称、端口、环境变量、挂载和重启策略重建；建议固定 `container_name`，便于确认和日常运维。
 - 更新过程由一次性助手容器完成：重命名并停止旧容器 → 用新镜像创建并启动新容器；失败时自动删除新容器、恢复并启动旧容器。
 - 版本号来自 CI 镜像构建参数：发布 `v1.2.3` 标签时镜像标签与 `APP_VERSION` 均为 `1.2.3`；非标签构建为 `0.0.0-dev-<sha>`，不会提示升级。
-- 检查版本走网关自身仓库，可用 `GATEWAY_REPO=owner/repo` 覆盖；更新记录写入 `data/self-update.json`，详细日志写入 `data/self-update.log`，容器重建后仍可查看。
+- 检查版本走网关自身仓库，可用 `GATEWAY_REPO=owner/repo` 覆盖；最近一次版本信息与发布说明、更新记录写入 `data/self-update.json`，自动更新执行日志写入 `data/self-update.log`，容器重建后仍可查看。
 - 更新完成后 Compose 可能与实际容器状态短暂不一致，属预期；不要同时执行 `docker compose up -d`，避免与助手容器竞争。
 
 ## 工作原理

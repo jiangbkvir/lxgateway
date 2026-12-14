@@ -8,6 +8,7 @@ export interface SelfUpdatePersistence {
   lastSuccess: string | null
   lastError: string | null
   inProgress: { mode: string; startedAt: string; fromVersion: string | null; toVersion: string | null } | null
+  latest: CachedReleaseInfo | null
   history: Array<{
     time: string
     fromVersion: string | null
@@ -20,6 +21,16 @@ export interface SelfUpdatePersistence {
   }>
 }
 
+export interface CachedReleaseInfo {
+  version: string | null
+  tag: string | null
+  name: string | null
+  url: string | null
+  body: string | null
+  publishedAt: string | null
+  checkedAt: string
+}
+
 const FILE = path.join(path.dirname(paths.database), 'self-update.json')
 const LOG_FILE = path.join(path.dirname(paths.database), 'self-update.log')
 
@@ -28,7 +39,28 @@ const empty: SelfUpdatePersistence = {
   lastSuccess: null,
   lastError: null,
   inProgress: null,
+  latest: null,
   history: [],
+}
+
+export function normalizeCachedRelease(value: unknown): CachedReleaseInfo | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const version = record.version ? String(record.version).trim().slice(0, 80) : ''
+  const checkedAt = record.checkedAt ? String(record.checkedAt).trim().slice(0, 40) : ''
+  if (!version || !checkedAt) return null
+  const rawUrl = typeof record.url === 'string' ? record.url.trim() : ''
+  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl.slice(0, 500) : null
+  const rawBody = typeof record.body === 'string' ? record.body : ''
+  return {
+    version,
+    tag: record.tag ? String(record.tag).trim().slice(0, 80) : null,
+    name: record.name ? String(record.name).trim().slice(0, 200) : null,
+    url,
+    body: rawBody.trim() ? rawBody.slice(0, 4000) : null,
+    publishedAt: record.publishedAt ? String(record.publishedAt).trim().slice(0, 40) : null,
+    checkedAt,
+  }
 }
 
 export async function readSelfUpdateState(): Promise<SelfUpdatePersistence> {
@@ -39,10 +71,11 @@ export async function readSelfUpdateState(): Promise<SelfUpdatePersistence> {
       lastSuccess: parsed.lastSuccess ?? empty.lastSuccess,
       lastError: parsed.lastError ?? empty.lastError,
       inProgress: parsed.inProgress && typeof parsed.inProgress === 'object' ? parsed.inProgress : null,
+      latest: normalizeCachedRelease(parsed.latest),
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 20) : [],
     }
   } catch {
-    return { ...empty, history: [] }
+    return { ...empty, latest: null, history: [] }
   }
 }
 

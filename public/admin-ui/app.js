@@ -90,6 +90,98 @@
   }
   function platformLabel(key) { return PLATFORM_LABELS[String(key ?? '')] || String(key || ''); }
 
+  function safeLinkUrl(value) {
+    const raw = String(value ?? '').trim();
+    if (!/^https?:\/\//i.test(raw)) return '';
+    try {
+      const parsed = new URL(raw);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : '';
+    } catch { return ''; }
+  }
+
+  function renderInlineMarkdown(text) {
+    const raw = String(text ?? '');
+    const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+    let html = '';
+    let last = 0;
+    for (const match of raw.matchAll(pattern)) {
+      const index = match.index ?? 0;
+      html += esc(raw.slice(last, index));
+      const token = match[0];
+      if (token.startsWith('`')) {
+        html += `<code>${esc(token.slice(1, -1))}</code>`;
+      } else if (token.startsWith('**')) {
+        html += `<strong>${esc(token.slice(2, -2))}</strong>`;
+      } else {
+        const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
+        const safe = link ? safeLinkUrl(link[2]) : '';
+        html += link
+          ? (safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(link[1])}</a>` : esc(link[1]))
+          : esc(token);
+      }
+      last = index + token.length;
+    }
+    return html + esc(raw.slice(last));
+  }
+
+  function renderReleaseNotes(markdown) {
+    const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const blocks = [];
+    let listType = '';
+    let paragraph = [];
+    const flushParagraph = () => {
+      if (!paragraph.length) return;
+      blocks.push(`<p>${paragraph.map(renderInlineMarkdown).join('<br>')}</p>`);
+      paragraph = [];
+    };
+    const closeList = () => {
+      if (!listType) return;
+      blocks.push(`</${listType}>`);
+      listType = '';
+    };
+    const openList = type => {
+      if (listType === type) return;
+      closeList();
+      blocks.push(`<${type}>`);
+      listType = type;
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        flushParagraph();
+        closeList();
+        continue;
+      }
+      const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+      if (heading) {
+        flushParagraph();
+        closeList();
+        const level = Math.min(heading[1].length + 2, 5);
+        blocks.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
+        continue;
+      }
+      const bullet = /^[-*+]\s+(.+)$/.exec(line);
+      if (bullet) {
+        flushParagraph();
+        openList('ul');
+        blocks.push(`<li>${renderInlineMarkdown(bullet[1])}</li>`);
+        continue;
+      }
+      const ordered = /^\d+[.)]\s+(.+)$/.exec(line);
+      if (ordered) {
+        flushParagraph();
+        openList('ol');
+        blocks.push(`<li>${renderInlineMarkdown(ordered[1])}</li>`);
+        continue;
+      }
+      closeList();
+      paragraph.push(line);
+    }
+    flushParagraph();
+    closeList();
+    return blocks.join('');
+  }
+
   function toast(message, type='info') {
     const root = $('#toast-root');
     const el = document.createElement('div');
@@ -1237,7 +1329,27 @@
     const logHtml = logs.length ? logs.map(item => {
       const tone = item.level === 'error' ? 'log-error' : (item.level === 'warn' ? 'log-warn' : '');
       return `<div class="log-line ${tone}"><span class="log-time">${esc(fmtTime(item.time))}</span><span>${esc(item.message)}</span></div>`;
-    }).join('') : '<div class="log-empty">暂无更新日志</div>';
+    }).join('') : '<div class="log-empty">暂无自动更新执行日志</div>';
+    const releaseBody = typeof latest.body === 'string' ? latest.body.trim() : '';
+    const releaseUrl = safeLinkUrl(latest.url);
+    const releaseTitle = latest.version ? `v${esc(latest.version)} 更新日志` : '版本更新日志';
+    const releaseMeta = latest.publishedAt
+      ? `发布于 ${esc(fmtTime(latest.publishedAt, false))}`
+      : (latest.checkedAt ? `检查于 ${esc(fmtTime(latest.checkedAt, false))}` : '');
+    const releaseNotesHtml = releaseBody
+      ? `<div class="release-notes-body">${renderReleaseNotes(releaseBody)}</div>`
+      : `<div class="release-notes-empty">${latest.version ? '该版本暂未提供发布说明' : '点击「检查更新」获取最新版本更新日志'}</div>`;
+    const releasePanel = `
+        <div class="release-notes-panel" style="margin-top:14px">
+          <div class="release-notes-head">
+            <div>
+              <strong>${releaseTitle}</strong>
+              ${releaseMeta ? `<span class="release-notes-meta">${releaseMeta}</span>` : ''}
+            </div>
+            ${releaseUrl ? `<a class="release-link" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">查看 GitHub Release ↗</a>` : ''}
+          </div>
+          ${releaseNotesHtml}
+        </div>`;
     const historyRows = history.length ? history.map(row => `
       <tr>
         <td>${esc(fmtTime(row.time))}</td>
@@ -1287,7 +1399,9 @@
         ${s.lastError ? `<div class="inline-alert danger" style="margin-top:14px">上次错误：${esc(s.lastError)}</div>` : ''}
         ${!dockerOk ? `<div class="inline-alert" style="margin-top:14px">未检测到 Docker Socket，自动更新不可用。请在部署时挂载 <code>/var/run/docker.sock:/var/run/docker.sock</code>。容器重建后仍保留数据库与音源脚本卷。</div>` : ''}
         ${busy ? `<div class="inline-alert" style="margin-top:14px"><span class="spin-inline dark"></span>更新助手正在执行，服务会短暂中断，页面会自动重连并刷新状态。</div>` : ''}
-        <div class="log-block" style="margin-top:14px">${logHtml}</div>
+        ${releasePanel}
+        <div class="section-caption" style="margin-top:14px">自动更新执行日志</div>
+        <div class="log-block" style="margin-top:8px">${logHtml}</div>
       </div>
       <div class="card-header" style="border-top:1px solid #f0f2f7">
         <div class="card-heading"><div><h2 style="font-size:15px">更新记录</h2><p>保留最近 20 次自动更新与回滚结果</p></div></div>

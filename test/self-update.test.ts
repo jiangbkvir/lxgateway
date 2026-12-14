@@ -5,6 +5,7 @@ import { encodePlan, decodePlan } from '../src/self-update/plan.js'
 import type { UpdatePlan } from '../src/self-update/plan.js'
 import { decodeChunkedBody } from '../src/self-update/docker.js'
 import { dedupeBinds, parseBind } from '../src/self-update/binds.js'
+import { normalizeCachedRelease } from '../src/self-update/store.js'
 
 test('parseSemver handles leading v, prerelease and rejects invalid input', () => {
   assert.deepEqual(parseSemver('v1.2.3'), { major: 1, minor: 2, patch: 3, prerelease: [] })
@@ -137,4 +138,31 @@ test('dedupeBinds prefers absolute source and preserves mount order', () => {
     dedupeBinds(['data:/app/data', 'data:/app/other', '/app/data']),
     ['data:/app/data', 'data:/app/other'],
   )
+})
+
+test('normalizeCachedRelease keeps release notes and rejects unsafe data', () => {
+  const cached = normalizeCachedRelease({
+    version: '1.0.5',
+    tag: 'v1.0.5',
+    name: 'v1.0.5',
+    url: 'https://github.com/example/repo/releases/tag/v1.0.5',
+    body: '### Features\n\n- support release notes',
+    publishedAt: '2026-12-14T09:24:44Z',
+    checkedAt: '2026-12-14T09:25:00.000Z',
+  })
+  assert.deepEqual(cached, {
+    version: '1.0.5',
+    tag: 'v1.0.5',
+    name: 'v1.0.5',
+    url: 'https://github.com/example/repo/releases/tag/v1.0.5',
+    body: '### Features\n\n- support release notes',
+    publishedAt: '2026-12-14T09:24:44Z',
+    checkedAt: '2026-12-14T09:25:00.000Z',
+  })
+  assert.equal(normalizeCachedRelease({ body: 'missing version' }), null)
+  assert.equal(normalizeCachedRelease({
+    version: '1.0.5',
+    checkedAt: '2026-12-14T09:25:00.000Z',
+    url: 'javascript:alert(1)',
+  })?.url, null)
 })

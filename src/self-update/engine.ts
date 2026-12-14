@@ -22,6 +22,7 @@ import {
   readSelfUpdateState,
   readUpdateLogs,
   updateSelfUpdateState,
+  type CachedReleaseInfo,
   type SelfUpdatePersistence,
 } from './store.js'
 import type { DockerContainer } from './docker.js'
@@ -63,6 +64,28 @@ let updatingPromise: Promise<{ ok: boolean; error?: string }> | null = null
 let progressLines: Array<{ time: string; level: string; message: string }> = []
 
 const nowIso = (): string => new Date().toISOString()
+
+function toCachedRelease(latest: LatestCheck): CachedReleaseInfo {
+  return {
+    version: latest.version,
+    tag: latest.tag,
+    name: latest.name,
+    url: latest.url,
+    body: latest.body,
+    publishedAt: latest.publishedAt,
+    checkedAt: latest.checkedAt,
+  }
+}
+
+function latestFromCached(cached: CachedReleaseInfo | null, current: string): LatestCheck | null {
+  if (!cached) return null
+  return {
+    ...cached,
+    current,
+    updateAvailable: !isDevBuild(current) && isNewerVersion(cached.version, current),
+    error: null,
+  }
+}
 
 function isPendingFresh(pending: SelfUpdatePersistence['inProgress']): boolean {
   if (!pending) return false
@@ -160,7 +183,10 @@ async function fetchLatestReleaseInfo(force = false): Promise<LatestCheck> {
       error: null,
     }
     checkCachedAt = Date.now()
-    await updateSelfUpdateState(draft => { draft.lastCheck = checkCache?.checkedAt ?? null })
+    await updateSelfUpdateState(draft => {
+      draft.lastCheck = checkCache?.checkedAt ?? null
+      draft.latest = checkCache ? toCachedRelease(checkCache) : null
+    })
     return checkCache
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -247,9 +273,13 @@ function withDockerSocketBind(binds: string[], container: DockerContainer): stri
 export async function getSelfUpdateStatus(): Promise<SelfUpdateEngine> {
   const persisted = await readSelfUpdateState()
   const fileLogs = await readUpdateLogs(160)
+  const current = currentAppVersion()
+  const latest = checkCache
+    ? latestFromCached(toCachedRelease(checkCache), current)
+    : latestFromCached(persisted.latest, current)
   return {
-    currentVersion: currentAppVersion(),
-    latest: checkCache,
+    currentVersion: current,
+    latest,
     running: Boolean(updatingPromise) || isPendingFresh(persisted.inProgress),
     pending: persisted.inProgress,
     dockerAvailable: isDockerSocketAvailable(),
