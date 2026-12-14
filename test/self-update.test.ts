@@ -4,6 +4,7 @@ import { parseSemver, compareVersion, isNewerVersion, isDevBuild, semverTag, cur
 import { encodePlan, decodePlan } from '../src/self-update/plan.js'
 import type { UpdatePlan } from '../src/self-update/plan.js'
 import { decodeChunkedBody } from '../src/self-update/docker.js'
+import { dedupeBinds, parseBind } from '../src/self-update/binds.js'
 
 test('parseSemver handles leading v, prerelease and rejects invalid input', () => {
   assert.deepEqual(parseSemver('v1.2.3'), { major: 1, minor: 2, patch: 3, prerelease: [] })
@@ -80,4 +81,60 @@ test('decodeChunkedBody handles Docker chunked responses', () => {
   assert.equal(decodeChunkedBody(Buffer.from('c\r\n{"Id":"abc"}\r\n0\r\n\r\n')).toString(), '{"Id":"abc"}')
   assert.equal(decodeChunkedBody(Buffer.from('4\r\n{"a"\r\n3\r\n:1}\r\n0\r\n\r\n')).toString(), '{"a":1}')
   assert.equal(decodeChunkedBody(Buffer.from('5;ext=1\r\nhello\r\n0\r\n\r\n')).toString(), 'hello')
+})
+
+test('parseBind accepts bind, volume, mode and Windows forms', () => {
+  assert.deepEqual(parseBind('/opt/data:/app/data:rw'), {
+    source: '/opt/data',
+    destination: '/app/data',
+    mode: 'rw',
+  })
+  assert.deepEqual(parseBind('music-scripts:/app/data/musicScript'), {
+    source: 'music-scripts',
+    destination: '/app/data/musicScript',
+    mode: '',
+  })
+  assert.deepEqual(parseBind('/opt/data:/app/data:ro'), {
+    source: '/opt/data',
+    destination: '/app/data',
+    mode: 'ro',
+  })
+  assert.deepEqual(parseBind('C:\\data:/app/data'), {
+    source: 'C:\\data',
+    destination: '/app/data',
+    mode: '',
+  })
+  assert.deepEqual(parseBind('/app/anonymous'), {
+    source: '',
+    destination: '/app/anonymous',
+    mode: '',
+  })
+  assert.equal(parseBind(''), null)
+})
+
+test('dedupeBinds keeps one mount per destination', () => {
+  const binds = dedupeBinds([
+    '/var/run/docker.sock:/var/run/docker.sock:rw',
+    '/opt/lxgateway/data:/app/data:rw',
+    '/opt/lxgateway/musicScript:/app/data/musicScript:rw',
+    '/var/run/docker.sock:/var/run/docker.sock',
+    '/opt/lxgateway/data:/app/data',
+    '/opt/lxgateway/musicScript:/app/data/musicScript',
+  ])
+  assert.deepEqual(binds, [
+    '/var/run/docker.sock:/var/run/docker.sock:rw',
+    '/opt/lxgateway/data:/app/data:rw',
+    '/opt/lxgateway/musicScript:/app/data/musicScript:rw',
+  ])
+})
+
+test('dedupeBinds prefers absolute source and preserves mount order', () => {
+  assert.deepEqual(
+    dedupeBinds(['./data:/app/data', '/opt/lxgateway/data:/app/data']),
+    ['/opt/lxgateway/data:/app/data'],
+  )
+  assert.deepEqual(
+    dedupeBinds(['data:/app/data', 'data:/app/other', '/app/data']),
+    ['data:/app/data', 'data:/app/other'],
+  )
 })

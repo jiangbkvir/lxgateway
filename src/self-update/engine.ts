@@ -26,6 +26,7 @@ import {
 } from './store.js'
 import type { DockerContainer } from './docker.js'
 import { encodePlan, type UpdatePlan } from './plan.js'
+import { dedupeBinds, parseBind } from './binds.js'
 
 export interface LatestCheck {
   version: string | null
@@ -195,17 +196,15 @@ function configFromContainer(container: DockerContainer): {
   // 新镜像自带最新 APP_VERSION，不要把旧容器里的版本变量复制过去。
   const env = (Array.isArray(config.Env) ? config.Env.map(String) : [])
     .filter(line => !line.startsWith('APP_VERSION='))
-  const binds = Array.isArray(host.Binds) ? host.Binds.map(String) : []
+  const binds: string[] = Array.isArray(host.Binds) ? host.Binds.map(String) : []
   // HostConfig.Binds 只包含 bind mount；命名卷在 Mounts 里，需要一起恢复。
   if (Array.isArray(container.Mounts)) {
     for (const mount of container.Mounts) {
       if (!mount || !mount.Destination) continue
       if (mount.Type === 'volume' && mount.Name) {
-        const value = `${mount.Name}:${mount.Destination}`
-        if (!binds.includes(value)) binds.push(value)
+        binds.push(`${mount.Name}:${mount.Destination}`)
       } else if (mount.Type === 'bind' && mount.Source) {
-        const value = `${mount.Source}:${mount.Destination}`
-        if (!binds.includes(value)) binds.push(value)
+        binds.push(`${mount.Source}:${mount.Destination}`)
       }
     }
   }
@@ -223,7 +222,7 @@ function configFromContainer(container: DockerContainer): {
   const customHostname = hostname && hostname !== idPrefix && hostname !== container.Id ? hostname : ''
   return {
     env,
-    binds,
+    binds: dedupeBinds(binds),
     portBindings: (host.PortBindings as Record<string, unknown>) ?? {},
     exposedPorts: (config.ExposedPorts as Record<string, unknown>) ?? {},
     restartPolicy: {
@@ -239,10 +238,10 @@ function configFromContainer(container: DockerContainer): {
 
 function withDockerSocketBind(binds: string[], container: DockerContainer): string[] {
   const socketPath = dockerSocketHostPath()
-  const hasDestination = binds.some(bind => bind.split(':')[1] === socketPath)
+  const hasDestination = binds.some(bind => parseBind(bind)?.destination === socketPath)
   if (hasDestination) return binds
   const source = container.Mounts?.find(mount => mount.Destination === socketPath)?.Source
-  return [...binds, `${source || socketPath}:${socketPath}`]
+  return dedupeBinds([...binds, `${source || socketPath}:${socketPath}`])
 }
 
 export async function getSelfUpdateStatus(): Promise<SelfUpdateEngine> {
