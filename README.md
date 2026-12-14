@@ -45,6 +45,7 @@ docker run -d --name lxgateway --restart unless-stopped \
   -e GITHUB_TOKEN=${GITHUB_TOKEN:-} \
   -v "$PWD/data:/app/data" \
   -v "$PWD/musicScript:/app/data/musicScript" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
   jiangbkvir/lxgateway:latest
 ```
 
@@ -85,6 +86,8 @@ services:
       - ./data:/app/data
       # 下载到的音源脚本单独持久化，容器重建或升级后仍可直接使用
       - ./musicScript:/app/data/musicScript
+      # 自动更新需要宿主机 Docker socket（后台「更新管理」页使用）
+      - /var/run/docker.sock:/var/run/docker.sock
 ```
 
 然后启动：
