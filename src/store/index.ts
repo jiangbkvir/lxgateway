@@ -15,6 +15,8 @@ export {
 export {
   appendRecord,
   listRecords,
+  listRecordMetrics,
+  recordStats,
   clearRecords,
   pruneRecords,
   appendUpdate,

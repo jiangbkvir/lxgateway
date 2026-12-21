@@ -234,4 +234,7 @@ export interface RecordEntry {
   cached?: boolean
   durationMs?: number
   attempts?: ResolveAttempt[]
+  clientIp?: string | null
+  clientType?: string | null
+  clientLabel?: string | null
 }

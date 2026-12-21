@@ -68,7 +68,20 @@ interface ResolveMusicUrlOptions {
   mediaBase?: string | null
   bypassCache?: boolean
   forceRequestedQuality?: boolean
+  client?: ClientInfo | null
 }
+
+interface ClientInfo {
+  ip?: string | null
+  type?: string | null
+  label?: string | null
+}
+
+const clientRecordFields = (client: ClientInfo | null | undefined) => ({
+  clientIp: client?.ip ?? null,
+  clientType: client?.type ?? null,
+  clientLabel: client?.label ?? null,
+})
 
 interface UncachedOptions extends ResolveMusicUrlOptions {
   id: string
@@ -84,6 +97,7 @@ interface UncachedOptions extends ResolveMusicUrlOptions {
 
 const cache = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<ResolveResult>>()
+const contextClients = new WeakMap<object, ClientInfo>()
 
 const sourceKey = (meta: SourceEntry): string => meta.sourceKey ?? sourceKeyOf(meta)
 
@@ -461,6 +475,7 @@ export async function resolveMediaRefresh({ source, action = 'musicUrl', info }:
     info,
     mediaBase: null,
     bypassCache: true,
+    client: contextClients.get(info) ?? null,
   })
 }
 
@@ -473,9 +488,14 @@ export async function resolveMusicUrl({
   mediaBase = null,
   bypassCache = false,
   forceRequestedQuality = false,
+  client = null,
 }: ResolveMusicUrlOptions): Promise<ResolveResult> {
   const started = Date.now()
   const id = requestId ?? crypto.randomUUID()
+  if (info && typeof info === 'object') {
+    if (client) contextClients.set(info, client)
+    else contextClients.delete(info)
+  }
   const quality = info?.type ?? null
   const song = requestSongKey(info)
   const name = requestFingerprint(info)
@@ -502,6 +522,7 @@ export async function resolveMusicUrl({
         cached: false,
         actualQuality: null,
         durationMs: Date.now() - started,
+        ...clientRecordFields(client),
       })
       return { ...presented, requestId: id, coalesced: true, requestedQuality: quality, actualQuality: null }
     }
@@ -517,6 +538,7 @@ export async function resolveMusicUrl({
       verified: shared.verified,
       cached: true,
       durationMs: Date.now() - started,
+      ...clientRecordFields(client),
     })
     return {
       ...presented,
@@ -528,14 +550,14 @@ export async function resolveMusicUrl({
     }
   }
 
-  const task = resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache })
+  const task = resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache, client })
   if (forceSourceKey) return task.then(result => presentResult(result, source, mediaBase, runtime, { action, info }))
   const pending = task.finally(() => inflight.delete(key))
   inflight.set(key, pending)
   return pending.then(result => presentResult(result, source, mediaBase, runtime, { action, info }))
 }
 
-async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache = false }: UncachedOptions): Promise<ResolveResult> {
+async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, id, started, state, runtime, quality, alwaysHighestQuality, song, name, key, bypassCache = false, client = null }: UncachedOptions): Promise<ResolveResult> {
   const attempts: ResolveAttempt[] = []
   const ttl = Number(runtime.cacheTtlSeconds ?? config.cacheTtlSeconds)
   if (!ttl && !forceSourceKey) cache.clear()
@@ -581,6 +603,7 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
         verified: cachedVerified,
         cached: true,
         durationMs: Date.now() - started,
+        ...clientRecordFields(client),
       })
       return {
         code: 0,
@@ -668,6 +691,7 @@ async function resolveMusicUrlUncached({ source, action, info, forceSourceKey, i
     verified: success?.verified,
     cached: false,
     durationMs: Date.now() - started,
+    ...clientRecordFields(client),
   })
 
   if (!success) return {
@@ -711,6 +735,7 @@ export async function testSource({ sourceKey: targetKey, platform, quality = '12
     info: { type: quality, musicInfo: info ?? {} },
     forceSourceKey: targetKey,
     forceRequestedQuality: true,
+    client: { type: 'admin-test', label: '后台测试' },
   })
   return { ...result, durationMs: result.attempts?.reduce((sum, item) => sum + (item.durationMs ?? 0), 0) ?? 0 }
 }

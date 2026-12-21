@@ -79,7 +79,10 @@ CREATE TABLE IF NOT EXISTS records (
   verified INTEGER NOT NULL DEFAULT 0,
   cached INTEGER NOT NULL DEFAULT 0,
   duration_ms INTEGER NOT NULL,
-  attempts TEXT NOT NULL
+  attempts TEXT NOT NULL,
+  client_ip TEXT,
+  client_type TEXT,
+  client_label TEXT
 );
 
 CREATE INDEX IF NOT EXISTS records_time_idx ON records(time DESC);
@@ -138,6 +141,9 @@ export async function openDatabase(): Promise<DatabaseSync> {
     ['verified', 'INTEGER NOT NULL DEFAULT 0'],
     ['cached', 'INTEGER NOT NULL DEFAULT 0'],
     ['actual_quality', 'TEXT'],
+    ['client_ip', 'TEXT'],
+    ['client_type', 'TEXT'],
+    ['client_label', 'TEXT'],
   ]) {
     if (!recordColumns.includes(column)) database.exec(`ALTER TABLE records ADD COLUMN ${column} ${definition}`)
   }

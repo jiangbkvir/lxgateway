@@ -23,6 +23,20 @@ import { asRecord, errorMessage, isPlatform, json, readBody } from './respond.js
 import { serveStatic, staticContentType } from './static.js'
 import { clientAddress, rateLimit } from './rate-limit.js'
 
+function clientAgentType(agent: string): { type: string; label: string } {
+  const lower = agent.toLowerCase()
+  if (!lower) return { type: 'unknown', label: '未知客户端' }
+  if (/lx-music|lxmusic|lx music|lxmusicdesktop/.test(lower)) return { type: 'lx-music', label: 'LX Music' }
+  if (/electron/.test(lower)) return { type: 'desktop', label: '桌面客户端' }
+  if (/android/.test(lower)) return { type: 'android', label: 'Android 客户端' }
+  if (/iphone|ipad|ios|ipod/.test(lower)) return { type: 'ios', label: 'iOS 客户端' }
+  if (/harmony|harmonyos/.test(lower)) return { type: 'harmony', label: '鸿蒙客户端' }
+  if (/mobile/.test(lower)) return { type: 'mobile', label: '移动客户端' }
+  if (/curl|wget|postman|python|node-fetch|undici|axios/.test(lower)) return { type: 'script', label: '脚本请求' }
+  if (/mozilla|chrome|safari|edge|firefox|webkit/.test(lower)) return { type: 'browser', label: '浏览器' }
+  return { type: 'other', label: '其他客户端' }
+}
+
 function safeStaticPath(root: string, relative: string): string | null {
   let decoded: string
   try {
@@ -154,6 +168,10 @@ const server = http.createServer(async (req, res) => {
       const body = asRecord(parsedBody)
       const action = String(body.action)
       const info = asRecord(body.info)
+      const client = {
+        ip: clientAddress(req),
+        ...clientAgentType(agent),
+      }
       const requestedQuality = String(info.type ?? '')
       const qualityRequest = action === 'musicUrl'
         ? ` requestedQuality=${requestedQuality || '-'}`
@@ -169,6 +187,7 @@ const server = http.createServer(async (req, res) => {
             action,
             info,
             mediaBase: tokenRoute ? `${origin}${tokenRoute}/media` : null,
+            client,
           })
         : action === 'lyric'
           ? await resolveLyric({ source: body.source, info })

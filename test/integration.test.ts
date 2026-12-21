@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { root, startServer, waitFor, readDatabase } from './helpers.js'
+import { root, startServer, waitFor, readDatabase, login } from './helpers.js'
 import { persistentScriptName } from '../src/lx/script-name.js'
 import { startPlayableServer } from './fixtures/playable-server.js'
 
@@ -75,7 +75,7 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
     const resolveUrl = `${baseUrl}/${token}/api/resolve`
     const response = await fetch(resolveUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'LX Music Desktop/0.0.1' },
       body: JSON.stringify({
         source: 'kw',
         action: 'musicUrl',
@@ -86,6 +86,24 @@ test('resolver auto-orders candidates, fails over, and keeps token route random'
     assert.equal(body.code, 0)
     assert.equal(body.url, `${playable.baseUrl}/xyz.mp3`)
     assert.ok(body.attempts.some((item: { result?: string }) => item.result === 'success'))
+
+    const session = await login(baseUrl, password)
+    const recordsResponse = await fetch(`${baseUrl}/api/admin/records`, {
+      headers: { Cookie: session.cookie },
+    })
+    assert.equal(recordsResponse.status, 200)
+    const recordsBody = await recordsResponse.json()
+    assert.equal(recordsBody.code, 0)
+    assert.equal(recordsBody.stats.total, 1)
+    assert.equal(recordsBody.stats.uniqueIps, recordsBody.stats.total)
+    assert.equal(recordsBody.stats.uniqueUsers, 1)
+    assert.equal(recordsBody.stats.clientTypes[0].name, 'lx-music')
+    assert.equal(recordsBody.stats.clientTypes[0].ips, 1)
+    assert.equal(recordsBody.stats.clientTypes[0].users, 1)
+    assert.equal(recordsBody.stats.sourceKeys[0].name, '优质/s.js/Success')
+    assert.equal(recordsBody.stats.sourceKeys[0].success, 1)
+    assert.equal(recordsBody.records[0].clientIp, '127.0.0.1')
+    assert.equal(recordsBody.records[0].clientType, 'lx-music')
 
     assert.equal((await fetch(`${baseUrl}/api/resolve`, {
       method: 'POST',

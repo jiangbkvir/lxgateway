@@ -129,6 +129,10 @@ test('admin static app is served below /admin with flat routing', async () => {
     assert.match(appJs, /更新日志/)
     assert.match(appJs, /自动更新执行日志/)
     assert.match(appJs, /查看 GitHub Release/)
+    assert.match(appJs, /服务请求/)
+    assert.match(appJs, /独立 IP/)
+    assert.match(appJs, /客户端用户/)
+    assert.match(appJs, /使用来源/)
 
     const cssResponse = await fetch(`${baseUrl}/admin/styles.css`)
     assert.equal(cssResponse.status, 200)

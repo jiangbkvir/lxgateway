@@ -20,6 +20,8 @@ import {
   verifyPassword,
   hashPassword,
   listRecords,
+  listRecordMetrics,
+  recordStats,
   clearRecords,
   pruneRecords,
   listUpdates,
@@ -542,7 +544,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const result = url.searchParams.get('result') ?? ''
     const keyword = (url.searchParams.get('keyword') ?? '').toLowerCase()
     const records = listRecords({ platform, result, keyword, limit: 500 })
-    return json(res, 200, { code: 0, records })
+    const stats = recordStats(listRecordMetrics({ platform, result, keyword }))
+    return json(res, 200, { code: 0, records, stats })
   }
 
   if (pathname === '/api/admin/records' && req.method === 'DELETE') {

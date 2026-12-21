@@ -26,6 +26,7 @@
     ranking: null,
     updates: [],
     records: [],
+    recordStats: null,
     runtime: null,
     selfUpdate: null,
     selfUpdateBusy: false,
@@ -345,7 +346,10 @@
     if (state.recordsResult) params.set('result', state.recordsResult);
     if (state.recordsKeyword) params.set('keyword', state.recordsKeyword);
     const data = await apiFetch('/api/admin/records?' + params.toString());
-    if (data && data.code === 0) state.records = data.records || [];
+    if (data && data.code === 0) {
+      state.records = data.records || [];
+      state.recordStats = data.stats || null;
+    }
   }
 
   async function loadConfigPage() {
@@ -1605,6 +1609,69 @@
 
   function renderRecords() {
     const records = state.records || [];
+    const stats = state.recordStats;
+    const clientTypeLabels = {
+      'lx-music': 'LX Music',
+      desktop: '桌面客户端',
+      android: 'Android',
+      ios: 'iOS',
+      harmony: '鸿蒙',
+      mobile: '移动客户端',
+      browser: '浏览器',
+      script: '脚本请求',
+      other: '其他客户端',
+      unknown: '未知客户端',
+      'admin-test': '后台测试',
+    };
+    const statCards = stats ? `
+      <div class="grid-4">
+        <div class="stat-card">
+          <span class="stat-label">服务请求</span>
+          <strong class="stat-value">${Number(stats.total || 0)}</strong>
+          <span class="stat-hint">成功 ${Number(stats.success || 0)} · 失败 ${Number(stats.failed || 0)}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">独立 IP</span>
+          <strong class="stat-value">${Number(stats.uniqueIps || 0)}</strong>
+          <span class="stat-hint">按当前记录中的客户端地址去重</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">客户端用户</span>
+          <strong class="stat-value">${Number(stats.uniqueUsers || 0)}</strong>
+          <span class="stat-hint">按客户端类型 + IP 去重，不含后台测试</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">使用音源</span>
+          <strong class="stat-value">${Number(stats.sourceCount || 0)}</strong>
+          <span class="stat-hint">实际使用的音源脚本数，不含后台测试</span>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="gateway-card">
+          <div class="card-header"><div class="card-heading"><div><h2>使用来源</h2><p>客户端类型与独立 IP 分布</p></div></div></div>
+          <div class="card-body">
+            <div class="status-list">
+              ${(stats.clientTypes || []).map(item => `
+                <div class="status-row">
+                  <span>${esc(clientTypeLabels[item.name] || item.name)}</span>
+                  <b>${Number(item.requests || 0)} 次 · ${Number(item.ips || 0)} IP · ${Number(item.users || 0)} 用户</b>
+                </div>`).join('') || '<div class="status-row"><span>暂无客户端数据</span><b>0 次 · 0 IP · 0 用户</b></div>'}
+            </div>
+          </div>
+        </div>
+        <div class="gateway-card">
+          <div class="card-header"><div class="card-heading"><div><h2>音源使用</h2><p>音源脚本请求次数与覆盖 IP</p></div></div></div>
+          <div class="card-body">
+            <div class="status-list">
+              ${(stats.sourceKeys || []).slice(0, 6).map(item => `
+                <div class="status-row">
+                  <span title="${esc(item.name)}">${esc(shortKey(item.name))}</span>
+                  <b>${Number(item.success || 0)}/${Number(item.requests || 0)} 成功 · ${Number(item.ips || 0)} IP</b>
+                </div>`).join('') || '<div class="status-row"><span>暂无音源数据</span><b>0/0 成功 · 0 IP</b></div>'}
+            </div>
+          </div>
+        </div>
+      </div>` : '';
     const rows = records.map(row => {
       const attempts = (row.attempts || []).map(a => {
         const t = a.result === 'success' ? 'tag-success' : (a.result === 'cache' || a.result === 'coalesced') ? 'tag-info' : (a.result === 'cooldown' || a.result === 'stale') ? 'tag-warning' : 'tag-danger';
@@ -1615,6 +1682,7 @@
           <td class="small-text muted">${esc(fmtTime(row.time))}</td>
           <td><span class="tag tag-info">${esc(platformLabel(row.source))}</span></td>
           <td><div class="source-cell"><strong>${esc(row.name || row.song || '未命名')}</strong><span>${esc(row.song || row.id || '')}</span></div></td>
+          <td class="small-text muted"><span class="tag tag-info">${esc(clientTypeLabels[row.clientType] || row.clientType || '未知')}</span><div style="margin-top:4px">${esc(row.clientIp || '—')}</div></td>
           <td>${recordQualityHtml(row)}</td>
           <td><div class="attempt-list">${attempts || '<span class="muted small-text">-</span>'}</div></td>
           <td>
@@ -1628,6 +1696,7 @@
 
     return `
     <div class="page-stack">
+      ${statCards}
       <div class="gateway-card">
         <div class="card-header">
           <div class="card-heading">
@@ -1655,8 +1724,8 @@
 
           <div class="table-wrap">
             <table>
-              <thead><tr><th style="width:180px">时间</th><th style="width:90px">平台</th><th style="min-width:190px">歌曲</th><th style="width:150px">音质（请求 → 实际）</th><th style="min-width:320px">尝试链</th><th style="width:210px">结果</th><th style="width:90px">耗时</th></tr></thead>
-              <tbody>${rows || '<tr><td class="empty-cell" colspan="7">暂无记录</td></tr>'}</tbody>
+              <thead><tr><th style="width:180px">时间</th><th style="width:90px">平台</th><th style="min-width:190px">歌曲</th><th style="width:120px">来源</th><th style="width:150px">音质（请求 → 实际）</th><th style="min-width:320px">尝试链</th><th style="width:210px">结果</th><th style="width:90px">耗时</th></tr></thead>
+              <tbody>${rows || '<tr><td class="empty-cell" colspan="8">暂无记录</td></tr>'}</tbody>
             </table>
           </div>
         </div>
