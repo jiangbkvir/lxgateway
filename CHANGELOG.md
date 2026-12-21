@@ -1,10 +1,23 @@
 
 ## Unreleased
 
+### Features
+
+
+- (records) 添加处理记录来源与统计卡片
+
+## v1.0.7 - 2026-12-21
+
 ### Bug Fixes
 
 
 - (source) 将音源脚本主页改为 GitHub 仓库地址
+
+
+### Release
+
+
+- (release) V1.0.7
 
 ## v1.0.6 - 2026-12-14
 
