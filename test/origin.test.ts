@@ -37,7 +37,7 @@ test('gateway script and admin overview use the external origin with port', asyn
     })
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
-    assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
+    assert.match(sourceScript, /@homepage https:\/\/github\.com\/jiangbkvir\/lxgateway/)
 
     const session = await login(baseUrl, 'test-password')
     const overviewResponse = await fetch(`${baseUrl}/api/admin/overview`, {
@@ -140,7 +140,7 @@ test('saved source origin is used for generated gateway urls and survives route 
     const sourceResponse = await fetch(`${baseUrl}/${token}`)
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
-    assert.match(sourceScript, /@homepage https:\/\/configured\.example\.com:8888/)
+    assert.match(sourceScript, /@homepage https:\/\/github\.com\/jiangbkvir\/lxgateway/)
     assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/configured\.example\.com:8888\/[^"]+\/api\/resolve"/)
 
     const rotateResponse = await fetch(`${baseUrl}/api/admin/source-route`, {
@@ -199,7 +199,7 @@ test('public forwarded host wins over stale saved origin and referer', async () 
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
     assert.match(sourceScript, /@name 家中网关/)
-    assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
+    assert.match(sourceScript, /@homepage https:\/\/github\.com\/jiangbkvir\/lxgateway/)
     assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
     assert.doesNotMatch(sourceScript, /192\.168\.1\.119:3000/)
     assert.doesNotMatch(sourceScript, /lx\.example\.com/)
@@ -257,7 +257,7 @@ test('gateway recovers the public port when the reverse proxy strips it', async 
     })
     assert.equal(sourceResponse.status, 200)
     const sourceScript = await sourceResponse.text()
-    assert.match(sourceScript, /@homepage https:\/\/gateway\.example\.com:8888/)
+    assert.match(sourceScript, /@homepage https:\/\/github\.com\/jiangbkvir\/lxgateway/)
     assert.match(sourceScript, /const GATEWAY_URL = "https:\/\/gateway\.example\.com:8888\/[^"]+\/api\/resolve"/)
 
     const otherResponse = await fetch(`${baseUrl}/${token}`, {

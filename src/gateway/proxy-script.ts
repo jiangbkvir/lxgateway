@@ -1,4 +1,4 @@
-import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR, runtimeDefaults } from '../config/index.js'
+import { platformOrder, standardQualitys, platformLabels, PROJECT_AUTHOR, runtimeDefaults, GATEWAY_REPO_URL } from '../config/index.js'
 import JavaScriptObfuscator from 'javascript-obfuscator'
 interface ProxyScriptOptions {
   resolveUrl?: string
@@ -11,13 +11,13 @@ function normalizeSourceName(value: unknown): string {
   return name || runtimeDefaults.sourceName
 }
 
-function buildHeader(name: string, origin: string): string {
+function buildHeader(name: string): string {
   return `/**
  * @name ${normalizeSourceName(name)}
  * @description 固定源地址，服务端自动维护与切换上游音源
  * @version 1.0.0
  * @author ${PROJECT_AUTHOR}
- * @homepage ${origin}
+ * @homepage ${GATEWAY_REPO_URL}
  */
 `
 }
@@ -136,7 +136,7 @@ send(EVENT_NAMES.inited, { sources: SOURCES, openDevTools: false })
 
 export function buildProxyScript(baseUrl: string, options: ProxyScriptOptions = {}): string {
   const origin = baseUrl.replace(/\/$/, '')
-  return `${buildHeader(options.name ?? runtimeDefaults.sourceName, origin)}${buildBody(origin, options)}`
+  return `${buildHeader(options.name ?? runtimeDefaults.sourceName)}${buildBody(origin, options)}`
 }
 
 const obfuscatedCache = new Map<string, string>()
@@ -174,7 +174,7 @@ export function buildObfuscatedProxyScript(baseUrl: string, options: ProxyScript
     selfDefending: false,
     simplify: true,
   }).getObfuscatedCode()
-  const result = `${buildHeader(name, origin)}${obfuscated}`
+  const result = `${buildHeader(name)}${obfuscated}`
   const oldest = obfuscatedCache.keys().next().value
   if (obfuscatedCache.size >= 8 && oldest !== undefined) obfuscatedCache.delete(oldest)
   obfuscatedCache.set(cacheKey, result)

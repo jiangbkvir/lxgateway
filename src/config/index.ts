@@ -11,6 +11,7 @@ export const DEFAULT_IMAGE_REPOSITORY = 'jiangbkvir/lxgateway'
 export const GHCR_IMAGE_REPOSITORY = 'ghcr.io/jiangbkvir/lxgateway'
 // 网关自身的更新来源仓库，用于检查 GitHub Release 并拉取对应镜像。
 export const GATEWAY_REPO = process.env.GATEWAY_REPO?.trim() || 'jiangbkvir/lxgateway'
+export const GATEWAY_REPO_URL = `https://github.com/${GATEWAY_REPO}`
 export const DEFAULT_GATEWAY_API_URL = `https://api.github.com/repos/${GATEWAY_REPO}`
 
 const githubApiPattern = /^https?:\/\/api\.github\.com\/(?:repos\/)?([^/]+)\/([^/]+?)\/?$/i
