@@ -6,6 +6,8 @@
 [`guoyue2010/lxmusic-`](https://github.com/guoyue2010/lxmusic-) 的最新 release，解压并识别其中的音源脚本；客户端只需导入一次随机音源地址，之后的音源更新、排序和故障切换都在服务端完成。
 
 > 当前仓库为公共仓库，欢迎提交问题与改进建议。
+>
+> Docker Hub 镜像页面：[jiangbkvir/lxgateway](https://hub.docker.com/r/jiangbkvir/lxgateway)
 
 ## 特性
 
@@ -251,6 +253,8 @@ services:
 Pull Request 只执行验证与构建，不推送镜像。推送到 `main`、推送 `v*.*.*` 标签或手动触发时会推送镜像；标签构建会额外生成语义化版本标签。
 
 默认镜像地址：
+
+- Docker Hub 页面：[jiangbkvir/lxgateway](https://hub.docker.com/r/jiangbkvir/lxgateway)
 
 ```text
 jiangbkvir/lxgateway:latest
