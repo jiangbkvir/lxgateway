@@ -246,7 +246,7 @@ services:
 1. `verify`：运行测试、类型检查和生产依赖安全审计。
 2. `build-assets`：打包项目源码产物。
 3. `build-image`：单次构建 `linux/amd64` 镜像并上传镜像产物。
-4. `push-ghcr` / `push-dockerhub`：复用同一镜像产物，并行推送到 GitHub Container Registry 和 Docker Hub。
+4. `push-ghcr` / `push-dockerhub`：复用同一镜像产物，并行推送到 GitHub Container Registry 和 Docker Hub；Docker Hub 推送完成后会自动把 `docs/DOCKERHUB_README.md` 同步为仓库页 README，并更新镜像简介。
 
 Pull Request 只执行验证与构建，不推送镜像。推送到 `main`、推送 `v*.*.*` 标签或手动触发时会推送镜像；标签构建会额外生成语义化版本标签。
 
@@ -263,9 +263,9 @@ ghcr.io/jiangbkvir/lxgateway:latest
 | Secret | 说明 |
 | --- | --- |
 | `DOCKERHUB_USERNAME` | Docker Hub 用户名，建议使用全小写 |
-| `DOCKERHUB_TOKEN` | Docker Hub Access Token，权限选择 `Read & Write` |
+| `DOCKERHUB_TOKEN` | Docker Hub Access Token，需包含 `Read`、`Write`、`Delete` 权限，用于推送镜像及同步仓库简介/README |
 
-配置完成后，两个目标会同时收到同一组镜像标签；未配置这些 Secret 时，Docker Hub 推送阶段会明确失败，GHCR 推送不受影响。
+配置完成后，两个目标会同时收到同一组镜像标签；Docker Hub 页面展示的简介与使用说明来自 `docs/DOCKERHUB_README.md`。未配置这些 Secret 时，Docker Hub 推送阶段会明确失败，GHCR 推送不受影响。
 
 本地构建：
 

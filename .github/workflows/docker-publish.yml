@@ -312,6 +312,15 @@ jobs:
             docker push "$tag"
           done <<< "$TAGS"
 
+      - name: Update Docker Hub description and README
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
+          short-description: LX Music 音源聚合网关，一次导入自动同步切换音源
+          readme-filepath: ./docs/DOCKERHUB_README.md
+
   release:
     name: 4c. 创建 GitHub Release
     needs: push-ghcr
